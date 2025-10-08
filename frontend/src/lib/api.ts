@@ -1,0 +1,143 @@
+import axios from 'axios';
+import Cookies from 'js-cookie';
+import { Item, ItemListResponse, CreateItemData, UpdateItemData, User } from '@/types';
+
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+
+const api = axios.create({
+  baseURL: `${API_BASE_URL}/api/v1`,
+  headers: {
+    'Content-Type': 'application/json',
+  },
+  withCredentials: true,
+});
+
+// Request interceptor to add CSRF token
+api.interceptors.request.use((config) => {
+  const csrfToken = Cookies.get('csrftoken');
+  if (csrfToken) {
+    config.headers['X-CSRFToken'] = csrfToken;
+  }
+  return config;
+});
+
+// Response interceptor for error handling
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 401 || error.response?.status === 403) {
+      // Don't redirect on auth check failures, let components handle it
+      if (!error.config.url?.includes('/auth/')) {
+        const authProvider = process.env.NEXT_PUBLIC_AUTH_PROVIDER || 'keycloak';
+        const loginUrl = authProvider === 'azuread'
+          ? `${API_BASE_URL}/auth/login/azuread-tenant-oauth2/`
+          : `${API_BASE_URL}/auth/login/keycloak/`;
+        window.location.href = loginUrl;
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
+// Items API
+export const itemsApi = {
+  getAll: async (): Promise<ItemListResponse> => {
+    const response = await api.get('/items/');
+    return response.data;
+  },
+
+  getById: async (id: number): Promise<Item> => {
+    const response = await api.get(`/items/${id}/`);
+    return response.data;
+  },
+
+  create: async (data: CreateItemData): Promise<Item | Item[]> => {
+    const response = await api.post('/items/create/', data);
+    return response.data;
+  },
+
+  update: async (id: number, data: UpdateItemData): Promise<Item> => {
+    const response = await api.put(`/items/${id}/update/`, data);
+    return response.data;
+  },
+
+  delete: async (id: number): Promise<void> => {
+    await api.delete(`/items/${id}/delete/`);
+  },
+};
+
+// Assignments API
+export const assignmentsApi = {
+  getAll: async () => {
+    const response = await api.get('/assignments/');
+    return response.data;
+  },
+
+  create: async (data: {
+    item_id: number;
+    assigned_to_id: number;
+    expected_return_date?: string;
+    assignment_notes?: string;
+  }) => {
+    const response = await api.post('/assignments/assign/', data);
+    return response.data;
+  },
+  returnItem: async (assignmentId: number, data: {
+    condition_when_returned: string;
+    return_notes?: string;
+  }) => {
+    const response = await api.post(`/assignments/${assignmentId}/return/`, data);
+    return response.data;
+  },
+};
+
+// Logs API
+export const logsApi = {
+  getAll: async (filters?: {
+    action?: string;
+    object_type?: string;
+    page?: number;
+    page_size?: number;
+  }) => {
+    const params = new URLSearchParams();
+    if (filters) {
+      Object.entries(filters).forEach(([key, value]) => {
+        if (value !== undefined && value !== null && value !== '') {
+          params.append(key, value.toString());
+        }
+      });
+    }
+    
+    const response = await api.get(`/logs/?${params.toString()}`);
+    return response.data;
+  },
+};
+
+
+// Auth API - using separate axios instance for auth endpoints
+const authApi = axios.create({
+  baseURL: `${API_BASE_URL}/auth`,
+  headers: {
+    'Content-Type': 'application/json',
+  },
+  withCredentials: true,
+});
+
+export const authApiClient = {
+  getStatus: async () => {
+    const response = await authApi.get('/api/status/');
+    return response.data;
+  },
+
+  getUserInfo: async (): Promise<User> => {
+    const response = await authApi.get('/api/me/');
+    return response.data;
+  },
+
+  logout: async () => {
+    const response = await authApi.post('/api/logout/');
+    return response.data;
+  },
+};
+
+export default api;

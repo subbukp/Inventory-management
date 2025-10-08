@@ -1,0 +1,467 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import { CreateItemData, Item } from '@/types';
+import Button from '@/components/ui/Button';
+import { Card, CardHeader, CardContent } from '@/components/ui/Card';
+import { itemsApi } from '@/lib/api';
+import { Package, AlertCircle, Info } from 'lucide-react';
+
+interface ItemFormProps {
+  item?: Item;
+  onSuccess?: (item: Item) => void;
+  onCancel?: () => void;
+}
+
+const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
+  const [formData, setFormData] = useState<CreateItemData>({
+    name: '',
+    description: '',
+    price: '',
+    quantity: '1',
+    serial_number: '',
+    category: 'LAPTOP',
+    brand: '',
+    supplier: '',
+    model: '',
+    location: '',
+    status: 'AVAILABLE',
+    warranty: undefined,
+    warranty_status: 'UNKNOWN',
+    purchase_date: new Date().toISOString().split('T')[0],
+  });
+
+  const [serialNumbers, setSerialNumbers] = useState<string[]>(['']);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [failedItems, setFailedItems] = useState<Array<{ index: number; serial_number: string; error: string }>>([]);
+
+  // Update serial numbers when quantity changes
+  useEffect(() => {
+    const quantity = parseInt(formData.quantity as string) || 1;
+    const validQuantity = Math.max(1, Math.min(100, quantity));
+    
+    if (validQuantity > 1) {
+      const newSerials = Array(validQuantity).fill('').map((_, index) => {
+        return serialNumbers[index] || `${formData.serial_number || 'SN'}-${(index + 1).toString().padStart(2, '0')}`;
+      });
+      setSerialNumbers(newSerials);
+    } else {
+      setSerialNumbers([formData.serial_number || '']);
+    }
+  }, [formData.quantity, formData.serial_number]);
+
+  // Handle individual serial number changes
+  const handleSerialNumberChange = (index: number, value: string) => {
+    const newSerials = [...serialNumbers];
+    newSerials[index] = value;
+    setSerialNumbers(newSerials);
+    
+    if (parseInt(formData.quantity as string) === 1) {
+      setFormData(prev => ({ ...prev, serial_number: value }));
+    }
+  };
+
+  // Validate serial numbers
+  const validateSerialNumbers = () => {
+    const quantity = parseInt(formData.quantity as string) || 1;
+    
+    if (quantity === 1) {
+      return formData.serial_number.trim() !== '';
+    }
+    
+    const filledSerials = serialNumbers.slice(0, quantity).filter(s => s.trim() !== '');
+    const uniqueSerials = new Set(filledSerials);
+    
+    return filledSerials.length === quantity && uniqueSerials.size === quantity;
+  };
+
+  // Handle form submission
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    
+    if (!validateSerialNumbers()) {
+      setErrors({ serial_numbers: 'Please fill all serial numbers with unique values' });
+      return;
+    }
+    
+    setIsSubmitting(true);
+    setErrors({});
+    setFailedItems([]);
+
+    try {
+      const quantity = parseInt(formData.quantity as string) || 1;
+
+      const submitData = {
+        ...formData,
+        price: parseFloat(formData.price as string) || 0,
+        quantity: quantity,
+        serial_numbers: quantity > 1 ? serialNumbers.slice(0, quantity).map(s => s.trim()) : undefined,
+      };
+
+      const result = await itemsApi.create(submitData);
+
+      // Check if there are failed items in the response
+      if (result && typeof result === 'object' && 'failed_items' in result) {
+        const batchResult = result as {
+          success: boolean;
+          items: Item[];
+          failed_items?: Array<{ index: number; serial_number: string; error: string }>;
+          items_created: number;
+          items_failed: number;
+        };
+
+        if (batchResult.failed_items && batchResult.failed_items.length > 0) {
+          setFailedItems(batchResult.failed_items);
+          // Show a warning message but still consider it a partial success
+          if (batchResult.items_created > 0) {
+            setErrors({
+              submit: `Created ${batchResult.items_created} items successfully, but ${batchResult.items_failed} failed. See details below.`
+            });
+          } else {
+            setErrors({
+              submit: `Failed to create all ${batchResult.items_failed} items. See details below.`
+            });
+          }
+        }
+      }
+
+      if (onSuccess) {
+        // Handle different response formats
+        if (Array.isArray(result)) {
+          onSuccess(result[0]);
+        } else if (result && typeof result === 'object' && 'items' in result) {
+          // Handle batch creation response
+          const batchResult = result as { success: boolean; items: Item[] };
+          if (batchResult.items && batchResult.items.length > 0) {
+            onSuccess(batchResult.items[0]);
+          }
+        } else {
+          onSuccess(result as Item);
+        }
+      }
+    } catch (error) {
+      console.error('Error creating item:', error);
+      setErrors({ submit: 'Failed to create item. Please try again.' });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Handle quantity change with validation
+  const handleQuantityChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const value = e.target.value;
+    setFormData(prev => ({ ...prev, quantity: value }));
+  };
+
+  const handleQuantityBlur = (e: React.FocusEvent<HTMLInputElement>) => {
+    const value = e.target.value;
+    const numValue = parseInt(value) || 1;
+    const validValue = Math.max(1, Math.min(100, numValue));
+    setFormData(prev => ({ ...prev, quantity: validValue.toString() }));
+  };
+
+  // Handle price change with validation
+  const handlePriceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const value = e.target.value;
+    setFormData(prev => ({ ...prev, price: value }));
+  };
+
+  const handlePriceBlur = (e: React.FocusEvent<HTMLInputElement>) => {
+    const value = e.target.value;
+    const numValue = parseFloat(value) || 0;
+    const validValue = Math.max(0, numValue);
+    setFormData(prev => ({ ...prev, price: validValue.toString() }));
+  };
+
+  // Render serial number inputs
+  const renderSerialNumberInputs = () => {
+    const quantity = Math.max(1, Math.min(100, parseInt(formData.quantity as string) || 1));
+    
+    if (quantity === 1) {
+      return (
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">
+            Serial Number *
+          </label>
+          <input
+            type="text"
+            value={formData.serial_number}
+            onChange={(e) => setFormData(prev => ({ ...prev, serial_number: e.target.value }))}
+            className="input-enhanced w-full"
+            placeholder="Enter serial number"
+            required
+          />
+        </div>
+      );
+    }
+
+    return (
+      <div>
+        <div className="flex items-center justify-between mb-3">
+          <label className="block text-sm font-medium text-gray-700">
+            Serial Numbers * ({quantity} items)
+          </label>
+          <div className="flex items-center text-xs text-blue-600">
+            <Info className="h-3 w-3 mr-1" />
+            Each item will be created separately
+          </div>
+        </div>
+        
+        <div className="space-y-3 max-h-64 overflow-y-auto border border-gray-200 rounded-lg p-4">
+          {Array(quantity).fill(0).map((_, index) => (
+            <div key={index} className="flex items-center space-x-3">
+              <div className="w-12 text-center">
+                <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-blue-100 text-blue-800 text-sm font-medium">
+                  {index + 1}
+                </span>
+              </div>
+              
+              <div className="flex-1">
+                <input
+                  type="text"
+                  value={serialNumbers[index] || ''}
+                  onChange={(e) => handleSerialNumberChange(index, e.target.value)}
+                  placeholder={`Serial number for item ${index + 1}`}
+                  className="input-enhanced w-full"
+                  required
+                />
+              </div>
+              
+              <div className="w-20 text-xs text-gray-500 text-center">
+                Item {index + 1}
+              </div>
+            </div>
+          ))}
+        </div>
+        
+        {errors.serial_numbers && (
+          <div className="mt-2 flex items-center text-sm text-red-600">
+            <AlertCircle className="h-4 w-4 mr-1" />
+            {errors.serial_numbers}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex items-center">
+          <div className="p-3 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl mr-4 shadow-lg">
+            <Package className="h-6 w-6 text-white" />
+          </div>
+          <div>
+            <h2 className="text-gradient text-3xl font-bold">Item Details</h2>
+            <p className="text-enhanced text-lg mt-2">Fill in the information below to create your inventory items</p>
+          </div>
+        </div>
+      </CardHeader>
+      
+      <CardContent>
+        <form onSubmit={handleSubmit} className="space-y-6">
+          {/* Basic Information */}
+          <div className="form-section-enhanced">
+            <h3>Basic Information</h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Item Name *
+                </label>
+                <input
+                  type="text"
+                  value={formData.name}
+                  onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
+                  className="input-enhanced w-full"
+                  placeholder="Enter item name"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Category *
+                </label>
+                <select
+                  value={formData.category}
+                  onChange={(e) => setFormData(prev => ({ ...prev, category: e.target.value as any }))}
+                  className="select-enhanced w-full"
+                  required
+                >
+                  <option value="LAPTOP">Laptop</option>
+                  <option value="DESKTOP">Desktop</option>
+                  <option value="MONITOR">Monitor</option>
+                  <option value="RPI">Raspberry Pi</option>
+                  <option value="PENDRIVE">Pendrive</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Quantity and Pricing */}
+          <div className="form-section-enhanced">
+            <h3>Quantity & Pricing</h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Quantity *
+                </label>
+                <input
+                  type="text"
+                  value={formData.quantity}
+                  onChange={handleQuantityChange}
+                  onBlur={handleQuantityBlur}
+                  className="input-enhanced w-full"
+                  placeholder="Enter quantity"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Price *
+                </label>
+                <input
+                  type="text"
+                  value={formData.price}
+                  onChange={handlePriceChange}
+                  onBlur={handlePriceBlur}
+                  className="input-enhanced w-full"
+                  placeholder="Enter price"
+                  required
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Serial Numbers */}
+          <div className="form-section-enhanced">
+            <h3>Serial Numbers</h3>
+            {renderSerialNumberInputs()}
+          </div>
+
+          {/* Additional Information */}
+          <div className="form-section-enhanced">
+            <h3>Additional Information</h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Brand
+                </label>
+                <input
+                  type="text"
+                  value={formData.brand}
+                  onChange={(e) => setFormData(prev => ({ ...prev, brand: e.target.value }))}
+                  className="input-enhanced w-full"
+                  placeholder="Enter brand"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Model
+                </label>
+                <input
+                  type="text"
+                  value={formData.model}
+                  onChange={(e) => setFormData(prev => ({ ...prev, model: e.target.value }))}
+                  className="input-enhanced w-full"
+                  placeholder="Enter model"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Status
+                </label>
+                <select
+                  value={formData.status}
+                  onChange={(e) => setFormData(prev => ({ ...prev, status: e.target.value as any }))}
+                  className="select-enhanced w-full"
+                >
+                  <option value="AVAILABLE">Available</option>
+                  <option value="IN_USE">In Use</option>
+                  <option value="MAINTENANCE">Maintenance</option>
+                  <option value="RETIRED">Retired</option>
+                  <option value="DAMAGED">Damaged</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Purchase Date
+                </label>
+                <input
+                  type="date"
+                  value={formData.purchase_date}
+                  onChange={(e) => setFormData(prev => ({ ...prev, purchase_date: e.target.value }))}
+                  className="input-enhanced w-full"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Description */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Description
+            </label>
+            <textarea
+              value={formData.description}
+              onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
+              rows={3}
+              className="input-enhanced w-full"
+              placeholder="Enter item description"
+            />
+          </div>
+
+          {/* Error Display */}
+          {errors.submit && (
+            <div className="space-y-3">
+              <div className="flex items-center text-sm text-red-600">
+                <AlertCircle className="h-4 w-4 mr-1" />
+                {errors.submit}
+              </div>
+
+              {/* Display failed items details */}
+              {failedItems.length > 0 && (
+                <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+                  <h4 className="text-sm font-semibold text-red-800 mb-3">Failed Items:</h4>
+                  <div className="space-y-2">
+                    {failedItems.map((item, idx) => (
+                      <div key={idx} className="flex items-start text-sm">
+                        <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-red-200 text-red-800 text-xs font-medium mr-3 flex-shrink-0">
+                          {item.index}
+                        </span>
+                        <div className="flex-1">
+                          <div className="font-medium text-red-900">Serial: {item.serial_number}</div>
+                          <div className="text-red-700 mt-1">{item.error}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Form Actions */}
+          <div className="flex justify-end space-x-3">
+            {onCancel && (
+              <Button type="button" variant="outline" onClick={onCancel}>
+                Cancel
+              </Button>
+            )}
+            <Button type="submit" loading={isSubmitting}>
+              {isSubmitting ? 'Creating...' : 'Create Item'}
+            </Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+};
+
+export default ItemForm;
