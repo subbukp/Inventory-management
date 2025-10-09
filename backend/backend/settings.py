@@ -96,6 +96,14 @@ USE_TZ = True
 STATIC_URL = 'static/'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
+# ✅ Slack Integration Settings
+SLACK_BOT_TOKEN = config('SLACK_BOT_TOKEN', default='')
+SLACK_SIGNING_SECRET = config('SLACK_SIGNING_SECRET', default='')
+
+# Slack API Configuration
+SLACK_API_BASE_URL = 'https://slack.com/api'
+SLACK_SYNC_BATCH_SIZE = 200  # Max users to fetch per API call
+
 # ✅ CORS Configuration - Updated for session auth
 CORS_ALLOW_ALL_ORIGINS = True  # For development
 CORS_ALLOW_CREDENTIALS = True  # ✅ Already correct

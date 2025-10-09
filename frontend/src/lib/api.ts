@@ -140,4 +140,44 @@ export const authApiClient = {
   },
 };
 
+// Employees API (Slack integration)
+export const employeesApi = {
+  getAll: async (filters?: {
+    search?: string;
+    active_only?: boolean;
+    department?: string;
+    limit?: number;
+  }) => {
+    const params = new URLSearchParams();
+    if (filters) {
+      Object.entries(filters).forEach(([key, value]) => {
+        if (value !== undefined && value !== null && value !== '') {
+          params.append(key, value.toString());
+        }
+      });
+    }
+    
+    const response = await api.get(`/employees/?${params.toString()}`);
+    return response.data;
+  },
+
+  getById: async (id: string) => {
+    const response = await api.get(`/employees/${id}/`);
+    return response.data;
+  },
+
+  sync: async (data?: {
+    force_update?: boolean;
+    user_id?: string;
+  }) => {
+    const response = await api.post('/employees/sync/', data || {});
+    return response.data;
+  },
+
+  getDepartments: async () => {
+    const response = await api.get('/employees/departments/');
+    return response.data;
+  },
+};
+
 export default api;

@@ -6,14 +6,12 @@ import ProtectedRoute from '@/components/auth/ProtectedRoute';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Card, CardHeader, CardContent } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
-import { itemsApi, assignmentsApi } from '@/lib/api';
+import { itemsApi, assignmentsApi, employeesApi } from '@/lib/api';
 import { Item } from '@/types';
 import { 
   UserCheck, 
   ArrowLeft, 
   Package, 
-  User, 
-  Calendar,
   AlertCircle,
   Info,
   Search
@@ -21,10 +19,23 @@ import {
 import { formatCurrency } from '@/lib/utils';
 import Link from 'next/link';
 
+interface Employee {
+  id: number;
+  slack_user_id: string;
+  username: string;
+  display_name: string;
+  real_name: string;
+  full_name: string;
+  email: string;
+  title?: string;
+  department?: string;
+  avatar_url?: string;
+  is_active: boolean;
+}
+
 interface AssignmentFormData {
   item_id: string;
-  assigned_to_username: string;
-  assigned_to_name: string;
+  selected_employee: Employee | null;
   assignment_date: string;
   expected_return_date: string;
   notes: string;
@@ -34,14 +45,17 @@ interface AssignmentFormData {
 const AssignItemPage = () => {
   const router = useRouter();
   const [items, setItems] = useState<Item[]>([]);
+  const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(true);
+  const [employeesLoading, setEmployeesLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [employeeSearch, setEmployeeSearch] = useState('');
+  const [showEmployeeDropdown, setShowEmployeeDropdown] = useState(false);
   
   const [formData, setFormData] = useState<AssignmentFormData>({
     item_id: '',
-    assigned_to_username: '',
-    assigned_to_name: '',
+    selected_employee: null,
     assignment_date: new Date().toISOString().split('T')[0],
     expected_return_date: '',
     notes: '',
@@ -69,6 +83,48 @@ const AssignItemPage = () => {
     fetchItems();
   }, []);
 
+  // Fetch employees when search changes
+  const fetchEmployees = async (search: string = '') => {
+    try {
+      setEmployeesLoading(true);
+      const response = await employeesApi.getAll({
+        search,
+        active_only: true,
+        limit: 20
+      });
+      setEmployees(response.employees || []);
+    } catch (error) {
+      console.error('Error fetching employees:', error);
+      setEmployees([]);
+    } finally {
+      setEmployeesLoading(false);
+    }
+  };
+
+  // Debounced employee search
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (showEmployeeDropdown) {
+        fetchEmployees(employeeSearch);
+      }
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [employeeSearch, showEmployeeDropdown]);
+
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as Element;
+      if (!target.closest('.employee-dropdown-container')) {
+        setShowEmployeeDropdown(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
   useEffect(() => {
     if (formData.item_id) {
       const item = items.find(i => i.id.toString() === formData.item_id);
@@ -88,12 +144,8 @@ const AssignItemPage = () => {
       newErrors.item_id = 'Please select an item to assign';
     }
     
-    if (!formData.assigned_to_username.trim()) {
-      newErrors.assigned_to_username = 'Please enter the assignee username';
-    }
-    
-    if (!formData.assigned_to_name.trim()) {
-      newErrors.assigned_to_name = 'Please enter the assignee name';
+    if (!formData.selected_employee) {
+      newErrors.selected_employee = 'Please select an employee to assign the item to';
     }
     
     if (!formData.assignment_date) {
@@ -112,7 +164,7 @@ const AssignItemPage = () => {
       // Real assignment creation
       const assignmentData = {
         item_id: parseInt(formData.item_id),
-        assigned_to_id: 1, // TODO: Get real user ID from username lookup
+        assigned_to_id: formData.selected_employee!.id,
         expected_return_date: formData.expected_return_date || undefined,
         assignment_notes: formData.notes || undefined,
       };
@@ -228,40 +280,97 @@ const AssignItemPage = () => {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">
-                        Username *
+                        Assign to Employee *
                       </label>
-                      <input
-                        type="text"
-                        value={formData.assigned_to_username}
-                        onChange={(e) => setFormData(prev => ({ ...prev, assigned_to_username: e.target.value }))}
-                        className="input-enhanced w-full"
-                        placeholder="Enter username"
-                        required
-                      />
-                      {errors.assigned_to_username && (
-                        <div className="mt-1 flex items-center text-sm text-red-600">
-                          <AlertCircle className="h-4 w-4 mr-1" />
-                          {errors.assigned_to_username}
-                        </div>
-                      )}
-                    </div>
+                      <div className="relative employee-dropdown-container">
+                        <input
+                          type="text"
+                          value={formData.selected_employee ? formData.selected_employee.full_name : employeeSearch}
+                          onChange={(e) => {
+                            setEmployeeSearch(e.target.value);
+                            if (!formData.selected_employee) {
+                              setShowEmployeeDropdown(true);
+                            }
+                          }}
+                          onFocus={() => {
+                            setShowEmployeeDropdown(true);
+                            if (!employeeSearch && employees.length === 0) {
+                              fetchEmployees();
+                            }
+                          }}
+                          className="input-enhanced w-full pr-10"
+                          placeholder="Search employees by name, username, or email..."
+                          required
+                        />
+                        <Search className="absolute right-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
+                        
+                        {formData.selected_employee && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFormData(prev => ({ ...prev, selected_employee: null }));
+                              setEmployeeSearch('');
+                              setShowEmployeeDropdown(true);
+                            }}
+                            className="absolute right-8 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                          >
+                            ×
+                          </button>
+                        )}
 
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">
-                        Full Name *
-                      </label>
-                      <input
-                        type="text"
-                        value={formData.assigned_to_name}
-                        onChange={(e) => setFormData(prev => ({ ...prev, assigned_to_name: e.target.value }))}
-                        className="input-enhanced w-full"
-                        placeholder="Enter full name"
-                        required
-                      />
-                      {errors.assigned_to_name && (
+                        {/* Employee Dropdown */}
+                        {showEmployeeDropdown && (
+                          <div className="absolute z-10 w-full mt-1 bg-white border border-gray-300 rounded-md shadow-lg max-h-60 overflow-auto">
+                            {employeesLoading ? (
+                              <div className="p-3 text-center text-gray-500">
+                                <div className="animate-spin h-4 w-4 border-2 border-blue-500 border-t-transparent rounded-full mx-auto mb-2"></div>
+                                Searching employees...
+                              </div>
+                            ) : employees.length > 0 ? (
+                              employees.map((employee) => (
+                                <button
+                                  key={employee.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setFormData(prev => ({ ...prev, selected_employee: employee }));
+                                    setEmployeeSearch('');
+                                    setShowEmployeeDropdown(false);
+                                  }}
+                                  className="w-full px-3 py-2 text-left hover:bg-gray-50 flex items-center space-x-3"
+                                >
+                                  {employee.avatar_url ? (
+                                    <img 
+                                      src={employee.avatar_url} 
+                                      alt={employee.full_name}
+                                      className="w-8 h-8 rounded-full"
+                                    />
+                                  ) : (
+                                    <div className="w-8 h-8 bg-blue-500 rounded-full flex items-center justify-center text-white text-sm font-medium">
+                                      {employee.full_name.split(' ').map(n => n[0]).join('').toUpperCase()}
+                                    </div>
+                                  )}
+                                  <div className="flex-1 min-w-0">
+                                    <div className="font-medium text-gray-900 truncate">{employee.full_name}</div>
+                                    <div className="text-sm text-gray-500 truncate">
+                                      @{employee.username}
+                                      {employee.title && ` • ${employee.title}`}
+                                      {employee.department && ` • ${employee.department}`}
+                                    </div>
+                                  </div>
+                                </button>
+                              ))
+                            ) : (
+                              <div className="p-3 text-center text-gray-500">
+                                {employeeSearch ? 'No employees found matching your search.' : 'Start typing to search employees...'}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      {errors.selected_employee && (
                         <div className="mt-1 flex items-center text-sm text-red-600">
                           <AlertCircle className="h-4 w-4 mr-1" />
-                          {errors.assigned_to_name}
+                          {errors.selected_employee}
                         </div>
                       )}
                     </div>
@@ -310,7 +419,7 @@ const AssignItemPage = () => {
                       </label>
                       <select
                         value={formData.priority}
-                        onChange={(e) => setFormData(prev => ({ ...prev, priority: e.target.value as any }))}
+                        onChange={(e) => setFormData(prev => ({ ...prev, priority: e.target.value as 'LOW' | 'MEDIUM' | 'HIGH' }))}
                         className="select-enhanced w-full"
                       >
                         <option value="LOW">Low Priority</option>
@@ -351,7 +460,7 @@ const AssignItemPage = () => {
                 )}
 
                 {/* Assignment Summary */}
-                {selectedItem && formData.assigned_to_name && (
+                {selectedItem && formData.selected_employee && (
                   <div className="p-6 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl border border-blue-200">
                     <div className="flex items-center mb-4">
                       <Info className="h-5 w-5 text-blue-600 mr-2" />
@@ -364,7 +473,23 @@ const AssignItemPage = () => {
                       </div>
                       <div>
                         <div className="text-blue-700 font-medium">Assignee:</div>
-                        <div className="text-blue-900">{formData.assigned_to_name} (@{formData.assigned_to_username})</div>
+                        <div className="text-blue-900 flex items-center space-x-2">
+                          {formData.selected_employee.avatar_url ? (
+                            <img 
+                              src={formData.selected_employee.avatar_url} 
+                              alt={formData.selected_employee.full_name}
+                              className="w-6 h-6 rounded-full"
+                            />
+                          ) : (
+                            <div className="w-6 h-6 bg-blue-500 rounded-full flex items-center justify-center text-white text-xs font-medium">
+                              {formData.selected_employee.full_name.split(' ').map(n => n[0]).join('').toUpperCase()}
+                            </div>
+                          )}
+                          <span>
+                            {formData.selected_employee.full_name} (@{formData.selected_employee.username})
+                            {formData.selected_employee.title && ` • ${formData.selected_employee.title}`}
+                          </span>
+                        </div>
                       </div>
                       <div>
                         <div className="text-blue-700 font-medium">Assignment Date:</div>
