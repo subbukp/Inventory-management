@@ -36,16 +36,41 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [failedItems, setFailedItems] = useState<Array<{ index: number; serial_number: string; error: string }>>([]);
 
+  // Initialize form with existing item data when editing
+  useEffect(() => {
+    if (item) {
+      setFormData({
+        name: item.name,
+        description: item.description || '',
+        price: item.price.toString(),
+        quantity: item.quantity.toString(),
+        serial_number: item.serial_number,
+        category: item.category,
+        brand: item.brand || '',
+        supplier: item.supplier || '',
+        model: item.model || '',
+        location: item.location || '',
+        status: item.status,
+        warranty: item.warranty,
+        warranty_status: item.warranty_status,
+        purchase_date: item.purchase_date,
+      });
+      setSerialNumbers([item.serial_number]);
+    }
+  }, [item]);
+
   // Update serial numbers when quantity changes
   useEffect(() => {
     const quantity = parseInt(formData.quantity as string) || 1;
     const validQuantity = Math.max(1, Math.min(100, quantity));
     
     if (validQuantity > 1) {
-      const newSerials = Array(validQuantity).fill('').map((_, index) => {
-        return serialNumbers[index] || `${formData.serial_number || 'SN'}-${(index + 1).toString().padStart(2, '0')}`;
+      setSerialNumbers(prev => {
+        const newSerials = Array(validQuantity).fill('').map((_, index) => {
+          return prev[index] || `${formData.serial_number || 'SN'}-${(index + 1).toString().padStart(2, '0')}`;
+        });
+        return newSerials;
       });
-      setSerialNumbers(newSerials);
     } else {
       setSerialNumbers([formData.serial_number || '']);
     }
@@ -57,7 +82,8 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
     newSerials[index] = value;
     setSerialNumbers(newSerials);
     
-    if (parseInt(formData.quantity as string) === 1) {
+    // Always sync the first serial number to formData.serial_number
+    if (index === 0) {
       setFormData(prev => ({ ...prev, serial_number: value }));
     }
   };
@@ -99,45 +125,60 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
         serial_numbers: quantity > 1 ? serialNumbers.slice(0, quantity).map(s => s.trim()) : undefined,
       };
 
-      const result = await itemsApi.create(submitData);
+      console.log('Submitting data:', submitData);
+      console.log('Current formData.serial_number:', formData.serial_number);
+      console.log('Current serialNumbers:', serialNumbers);
 
-      // Check if there are failed items in the response
-      if (result && typeof result === 'object' && 'failed_items' in result) {
-        const batchResult = result as {
-          success: boolean;
-          items: Item[];
-          failed_items?: Array<{ index: number; serial_number: string; error: string }>;
-          items_created: number;
-          items_failed: number;
-        };
+      const result = item 
+        ? await itemsApi.update(item.id, submitData)
+        : await itemsApi.create(submitData);
+      
+      console.log('Update result:', result);
 
-        if (batchResult.failed_items && batchResult.failed_items.length > 0) {
-          setFailedItems(batchResult.failed_items);
-          // Show a warning message but still consider it a partial success
-          if (batchResult.items_created > 0) {
-            setErrors({
-              submit: `Created ${batchResult.items_created} items successfully, but ${batchResult.items_failed} failed. See details below.`
-            });
-          } else {
-            setErrors({
-              submit: `Failed to create all ${batchResult.items_failed} items. See details below.`
-            });
+      if (item) {
+        // Editing mode - result is a single Item
+        if (onSuccess && result) {
+          onSuccess(result as Item);
+        }
+      } else {
+        // Creating mode - handle batch results
+        if (result && typeof result === 'object' && 'failed_items' in result) {
+          const batchResult = result as unknown as {
+            success: boolean;
+            items: Item[];
+            failed_items?: Array<{ index: number; serial_number: string; error: string }>;
+            items_created: number;
+            items_failed: number;
+          };
+
+          if (batchResult.failed_items && batchResult.failed_items.length > 0) {
+            setFailedItems(batchResult.failed_items);
+            // Show a warning message but still consider it a partial success
+            if (batchResult.items_created > 0) {
+              setErrors({
+                submit: `Created ${batchResult.items_created} items successfully, but ${batchResult.items_failed} failed. See details below.`
+              });
+            } else {
+              setErrors({
+                submit: `Failed to create all ${batchResult.items_failed} items. See details below.`
+              });
+            }
           }
         }
-      }
 
-      if (onSuccess) {
-        // Handle different response formats
-        if (Array.isArray(result)) {
-          onSuccess(result[0]);
-        } else if (result && typeof result === 'object' && 'items' in result) {
-          // Handle batch creation response
-          const batchResult = result as { success: boolean; items: Item[] };
-          if (batchResult.items && batchResult.items.length > 0) {
-            onSuccess(batchResult.items[0]);
+        if (onSuccess) {
+          // Handle different response formats for creation
+          if (Array.isArray(result)) {
+            onSuccess(result[0]);
+          } else if (result && typeof result === 'object' && 'items' in result) {
+            // Handle batch creation response
+            const batchResult = result as unknown as { success: boolean; items: Item[] };
+            if (batchResult.items && batchResult.items.length > 0) {
+              onSuccess(batchResult.items[0]);
+            }
+          } else if (result) {
+            onSuccess(result as Item);
           }
-        } else {
-          onSuccess(result as Item);
         }
       }
     } catch (error) {
@@ -187,7 +228,12 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
           <input
             type="text"
             value={formData.serial_number}
-            onChange={(e) => setFormData(prev => ({ ...prev, serial_number: e.target.value }))}
+            onChange={(e) => {
+              const value = e.target.value;
+              console.log('Serial number changed to:', value);
+              setFormData(prev => ({ ...prev, serial_number: value }));
+              setSerialNumbers([value]); // Keep serialNumbers array in sync
+            }}
             className="input-enhanced w-full"
             placeholder="Enter serial number"
             required
@@ -253,8 +299,15 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
             <Package className="h-6 w-6 text-white" />
           </div>
           <div>
-            <h2 className="text-gradient text-3xl font-bold">Item Details</h2>
-            <p className="text-enhanced text-lg mt-2">Fill in the information below to create your inventory items</p>
+            <h2 className="text-gradient text-3xl font-bold">
+              {item ? 'Edit Item' : 'Item Details'}
+            </h2>
+            <p className="text-enhanced text-lg mt-2">
+              {item 
+                ? 'Update the information below to modify this inventory item'
+                : 'Fill in the information below to create your inventory items'
+              }
+            </p>
           </div>
         </div>
       </CardHeader>
@@ -285,7 +338,7 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
                 </label>
                 <select
                   value={formData.category}
-                  onChange={(e) => setFormData(prev => ({ ...prev, category: e.target.value as any }))}
+                  onChange={(e) => setFormData(prev => ({ ...prev, category: e.target.value as Item['category'] }))}
                   className="select-enhanced w-full"
                   required
                 >
@@ -378,7 +431,7 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
                 </label>
                 <select
                   value={formData.status}
-                  onChange={(e) => setFormData(prev => ({ ...prev, status: e.target.value as any }))}
+                  onChange={(e) => setFormData(prev => ({ ...prev, status: e.target.value as Item['status'] }))}
                   className="select-enhanced w-full"
                 >
                   <option value="AVAILABLE">Available</option>
@@ -455,7 +508,10 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
               </Button>
             )}
             <Button type="submit" loading={isSubmitting}>
-              {isSubmitting ? 'Creating...' : 'Create Item'}
+              {isSubmitting 
+                ? (item ? 'Updating...' : 'Creating...') 
+                : (item ? 'Update Item' : 'Create Item')
+              }
             </Button>
           </div>
         </form>
