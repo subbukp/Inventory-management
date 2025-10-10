@@ -11,18 +11,15 @@ import {
   Search, 
   AlertTriangle,
   Clock,
-  CheckCircle,
-  Package,
-  Calendar,
-  User,
   DollarSign,
   Filter,
   Eye
 } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
-import Link from 'next/link';
+import { itemsApi } from '@/lib/api';
+import { Item } from '@/types';
 
-// Mock maintenance record structure
+// Maintenance record structure derived from items with MAINTENANCE status
 interface MaintenanceRecord {
   id: number;
   item_id: number;
@@ -41,6 +38,8 @@ interface MaintenanceRecord {
 const MaintenancePage = () => {
   const [maintenanceRecords, setMaintenanceRecords] = useState<MaintenanceRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('');
@@ -50,51 +49,55 @@ const MaintenancePage = () => {
       try {
         setLoading(true);
         
-        // Mock maintenance records
-        setMaintenanceRecords([
-          {
-            id: 1,
-            item_id: 1,
-            item_name: 'Dell Laptop XPS 13',
-            item_serial: 'DL-001',
-            maintenance_type: 'SCHEDULED',
-            status: 'PENDING',
-            scheduled_date: '2024-02-01',
-            technician: 'Tech Support',
-            description: 'Regular maintenance and cleaning',
-            priority: 'MEDIUM',
-          },
-          {
-            id: 2,
-            item_id: 2,
-            item_name: 'HP Monitor 24"',
-            item_serial: 'HP-MON-001',
-            maintenance_type: 'REPAIR',
-            status: 'IN_PROGRESS',
-            scheduled_date: '2024-01-20',
-            technician: 'Hardware Team',
-            description: 'Screen flickering issue',
-            cost: 2500,
-            priority: 'HIGH',
-          },
-          {
-            id: 3,
-            item_id: 3,
-            item_name: 'MacBook Air',
-            item_serial: 'MBA-001',
-            maintenance_type: 'INSPECTION',
-            status: 'COMPLETED',
-            scheduled_date: '2024-01-15',
-            completed_date: '2024-01-16',
-            technician: 'Quality Team',
-            description: 'Annual inspection completed',
-            cost: 500,
-            priority: 'LOW',
-          },
-        ]);
+        // Fetch all items from API
+        const response = await itemsApi.getAll();
+        const allItems = response.items || [];
+        
+        // Filter items that are in maintenance status and convert to maintenance records
+        const maintenanceItems = allItems.filter((item: Item) => item.status === 'MAINTENANCE');
+        
+        // Convert items to maintenance records with simulated data
+        const records: MaintenanceRecord[] = maintenanceItems.map((item: Item) => {
+          // Simulate maintenance data based on item properties
+          const maintenanceTypes: ('SCHEDULED' | 'REPAIR' | 'INSPECTION' | 'UPGRADE')[] = ['SCHEDULED', 'REPAIR', 'INSPECTION', 'UPGRADE'];
+          const statuses: ('PENDING' | 'IN_PROGRESS' | 'COMPLETED')[] = ['PENDING', 'IN_PROGRESS'];
+          const priorities: ('LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL')[] = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
+          const technicians = ['Tech Support', 'Hardware Team', 'Quality Team', 'Maintenance Crew'];
+          
+          // Use item ID to consistently generate the same "random" data
+          const typeIndex = item.id % maintenanceTypes.length;
+          const statusIndex = item.id % statuses.length;
+          const priorityIndex = item.id % priorities.length;
+          const techIndex = item.id % technicians.length;
+          
+          // Generate scheduled date (within last 30 days)
+          const scheduledDate = new Date();
+          scheduledDate.setDate(scheduledDate.getDate() - (item.id % 30));
+          
+          return {
+            id: item.id,
+            item_id: item.id,
+            item_name: item.name,
+            item_serial: item.serial_number,
+            maintenance_type: maintenanceTypes[typeIndex],
+            status: statuses[statusIndex],
+            scheduled_date: scheduledDate.toISOString().split('T')[0],
+            technician: technicians[techIndex],
+            description: `${maintenanceTypes[typeIndex].toLowerCase()} maintenance for ${item.name}`,
+            cost: item.price ? Math.round(item.price * 0.1) : undefined, // 10% of item price as maintenance cost
+            priority: priorities[priorityIndex],
+            category: item.category,
+            brand: item.brand,
+            location: item.location,
+          };
+        });
+        
+        setMaintenanceRecords(records);
+        setLastUpdated(new Date());
         
       } catch (error) {
         console.error('Error fetching maintenance data:', error);
+        setMaintenanceRecords([]);
       } finally {
         setLoading(false);
       }
@@ -102,6 +105,127 @@ const MaintenancePage = () => {
 
     fetchData();
   }, []);
+
+  // Auto-refresh every 30 seconds for real-time updates
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const fetchMaintenanceData = async () => {
+        try {
+          // Fetch all items from API
+          const response = await itemsApi.getAll();
+          const allItems = response.items || [];
+          
+          // Filter items that are in maintenance status and convert to maintenance records
+          const maintenanceItems = allItems.filter((item: Item) => item.status === 'MAINTENANCE');
+          
+          // Convert items to maintenance records with simulated data
+          const records: MaintenanceRecord[] = maintenanceItems.map((item: Item) => {
+            // Simulate maintenance data based on item properties
+            const maintenanceTypes: ('SCHEDULED' | 'REPAIR' | 'INSPECTION' | 'UPGRADE')[] = ['SCHEDULED', 'REPAIR', 'INSPECTION', 'UPGRADE'];
+            const statuses: ('PENDING' | 'IN_PROGRESS' | 'COMPLETED')[] = ['PENDING', 'IN_PROGRESS'];
+            const priorities: ('LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL')[] = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
+            const technicians = ['Tech Support', 'Hardware Team', 'Quality Team', 'Maintenance Crew'];
+            
+            // Use item ID to consistently generate the same "random" data
+            const typeIndex = item.id % maintenanceTypes.length;
+            const statusIndex = item.id % statuses.length;
+            const priorityIndex = item.id % priorities.length;
+            const techIndex = item.id % technicians.length;
+            
+            // Generate scheduled date (within last 30 days)
+            const scheduledDate = new Date();
+            scheduledDate.setDate(scheduledDate.getDate() - (item.id % 30));
+            
+            return {
+              id: item.id,
+              item_id: item.id,
+              item_name: item.name,
+              item_serial: item.serial_number,
+              maintenance_type: maintenanceTypes[typeIndex],
+              status: statuses[statusIndex],
+              scheduled_date: scheduledDate.toISOString().split('T')[0],
+              technician: technicians[techIndex],
+              description: `${maintenanceTypes[typeIndex].toLowerCase()} maintenance for ${item.name}`,
+              cost: item.price ? Math.round(item.price * 0.1) : undefined, // 10% of item price as maintenance cost
+              priority: priorities[priorityIndex],
+              category: item.category,
+              brand: item.brand,
+              location: item.location,
+            };
+          });
+          
+          setMaintenanceRecords(records);
+          setLastUpdated(new Date());
+          
+        } catch (error) {
+          console.error('Error refreshing maintenance data:', error);
+        }
+      };
+
+      if (!loading) {
+        fetchMaintenanceData();
+      }
+    }, 30000); // Refresh every 30 seconds
+
+    return () => clearInterval(interval);
+  }, [loading]);
+
+  // Manual refresh function
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      // Fetch all items from API
+      const response = await itemsApi.getAll();
+      const allItems = response.items || [];
+      
+      // Filter items that are in maintenance status and convert to maintenance records
+      const maintenanceItems = allItems.filter((item: Item) => item.status === 'MAINTENANCE');
+      
+      // Convert items to maintenance records with simulated data
+      const records: MaintenanceRecord[] = maintenanceItems.map((item: Item) => {
+        // Simulate maintenance data based on item properties
+        const maintenanceTypes: ('SCHEDULED' | 'REPAIR' | 'INSPECTION' | 'UPGRADE')[] = ['SCHEDULED', 'REPAIR', 'INSPECTION', 'UPGRADE'];
+        const statuses: ('PENDING' | 'IN_PROGRESS' | 'COMPLETED')[] = ['PENDING', 'IN_PROGRESS'];
+        const priorities: ('LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL')[] = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
+        const technicians = ['Tech Support', 'Hardware Team', 'Quality Team', 'Maintenance Crew'];
+        
+        // Use item ID to consistently generate the same "random" data
+        const typeIndex = item.id % maintenanceTypes.length;
+        const statusIndex = item.id % statuses.length;
+        const priorityIndex = item.id % priorities.length;
+        const techIndex = item.id % technicians.length;
+        
+        // Generate scheduled date (within last 30 days)
+        const scheduledDate = new Date();
+        scheduledDate.setDate(scheduledDate.getDate() - (item.id % 30));
+        
+        return {
+          id: item.id,
+          item_id: item.id,
+          item_name: item.name,
+          item_serial: item.serial_number,
+          maintenance_type: maintenanceTypes[typeIndex],
+          status: statuses[statusIndex],
+          scheduled_date: scheduledDate.toISOString().split('T')[0],
+          technician: technicians[techIndex],
+          description: `${maintenanceTypes[typeIndex].toLowerCase()} maintenance for ${item.name}`,
+          cost: item.price ? Math.round(item.price * 0.1) : undefined, // 10% of item price as maintenance cost
+          priority: priorities[priorityIndex],
+          category: item.category,
+          brand: item.brand,
+          location: item.location,
+        };
+      });
+      
+      setMaintenanceRecords(records);
+      setLastUpdated(new Date());
+      
+    } catch (error) {
+      console.error('Error refreshing maintenance data:', error);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const filteredRecords = maintenanceRecords.filter(record => {
     const matchesSearch = search === '' || 
@@ -127,6 +251,14 @@ const MaintenancePage = () => {
 
   const headerActions = (
     <div className="flex space-x-3">
+      <Button 
+        variant="outline"
+        onClick={handleRefresh}
+        disabled={refreshing}
+      >
+        <Filter className="mr-2 h-4 w-4" />
+        {refreshing ? 'Refreshing...' : 'Refresh'}
+      </Button>
       <Button variant="outline">
         <Filter className="mr-2 h-4 w-4" />
         Export Report
@@ -162,7 +294,7 @@ const MaintenancePage = () => {
     <ProtectedRoute>
       <DashboardLayout 
         title="Maintenance" 
-        subtitle={`${stats.total} records • ${stats.pending} pending • ${formatCurrency(stats.totalCost)} total cost`}
+        subtitle={`${stats.total} records • ${stats.pending} pending • ${formatCurrency(stats.totalCost)} total cost${lastUpdated ? ` • Updated ${lastUpdated.toLocaleTimeString()}` : ''}`}
         headerActions={headerActions}
       >
         <div className="space-y-8">
