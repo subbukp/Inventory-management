@@ -1,13 +1,35 @@
 version: '3.8'
 
 services:
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: inventory_mgmt
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: inventory_password
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
   backend:
     build: ./backend
     ports:
       - "8000:8000"
-    environment:
-      - ENVIRONMENT=development
-      - DJANGO_LOG_LEVEL=INFO
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    volumes:
+      - ./backend/logs:/app/logs
+      - backend_static:/app/staticfiles
     # ✅ Simple console logging - Docker captures stdout/stderr
     logging:
       driver: "json-file"
@@ -18,11 +40,17 @@ services:
   frontend:
     build: ./frontend
     ports:
-      - "3000:3000"
-    environment:
-      - NODE_ENV=development
+      - "3001:3001"
+    depends_on:
+      - backend
+    env_file:
+      - .env
     logging:
       driver: "json-file"
       options:
         max-size: "50m"
         max-file: "2"
+
+volumes:
+  postgres_data:
+  backend_static:

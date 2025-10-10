@@ -25,7 +25,8 @@ INSTALLED_APPS = [
     
     # Local apps
     'inventory',
-    'authentication', 
+    'authentication',
+    'django_extensions' 
 ]
 
 MIDDLEWARE = [

@@ -13,6 +13,8 @@ from django.contrib.auth.models import User
 from ..services.assignments import AssignmentService
 from ..schemas.assignments import AssignmentCreateSchema, AssignmentReturnSchema
 from ..models.logs import AuditLog
+from ..models.employees import Employee
+from ..models.items import Items
 
 
 def get_test_user():
@@ -69,8 +71,22 @@ def assign_item(request):
             "detail": e.errors()
         }, status=status.HTTP_400_BAD_REQUEST)
         
+    except Employee.DoesNotExist:
+        return Response({
+            "error": "Employee not found",
+            "detail": f"Employee with ID {assignment_data.assigned_to_id} does not exist"
+        }, status=status.HTTP_404_NOT_FOUND)
+        
+    except Items.DoesNotExist:
+        return Response({
+            "error": "Item not found", 
+            "detail": f"Item with ID {assignment_data.item_id} does not exist"
+        }, status=status.HTTP_404_NOT_FOUND)
+        
     except Exception as e:
+        import traceback
         print(f"❌ Error in assign_item: {e}")
+        print(f"❌ Traceback: {traceback.format_exc()}")
         return Response({
             "error": "Failed to assign item",
             "detail": str(e)
