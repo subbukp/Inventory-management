@@ -5,6 +5,7 @@ import ProtectedRoute from '@/components/auth/ProtectedRoute';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Card, CardHeader, CardContent } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
+import { PermissionGate } from '@/components/auth/PermissionGate';
 import { 
   BarChart3, 
   Search, 
@@ -19,7 +20,8 @@ import {
   Edit,
   Trash2,
   Plus,
-  UserCheck
+  UserCheck,
+  Lock
 } from 'lucide-react';
 import { logsApi } from '@/lib/api';
 
@@ -223,6 +225,7 @@ const LogsPage = () => {
         subtitle={`${stats.total} entries • ${stats.today} today • ${stats.successful} successful${lastUpdated ? ` • Updated ${lastUpdated.toLocaleTimeString()}` : ''}`}
         headerActions={headerActions}
       >
+        <PermissionGate permission="can_view_reports" showAccessDenied>
         <div className="space-y-8">
           {/* Stats Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
@@ -414,6 +417,7 @@ ${log.additional_data && Object.keys(log.additional_data).length > 0 ? `Addition
             </CardContent>
           </Card>
         </div>
+        </PermissionGate>
       </DashboardLayout>
     </ProtectedRoute>
   );

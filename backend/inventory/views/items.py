@@ -3,8 +3,9 @@ API views for Item CRUD operations with real authentication.
 """
 
 from rest_framework import status
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAuthenticated  # ✅ Change from AllowAny
+from rest_framework.decorators import api_view, permission_classes, authentication_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.response import Response
 from pydantic import ValidationError
 
@@ -15,10 +16,16 @@ from ..models.logs import AuditLog
 import logging
 
 logger = logging.getLogger(__name__)
-# ✅ Remove get_test_user function - use real authentication
+
+
+class CsrfExemptSessionAuthentication(SessionAuthentication):
+    """Session authentication without CSRF enforcement for API endpoints"""
+    def enforce_csrf(self, request):
+        return  # Skip CSRF check
 
 @api_view(['GET'])
-@permission_classes([IsAuthenticated])  # ✅ Require real authentication
+@permission_classes([IsAuthenticated])
+@authentication_classes([CsrfExemptSessionAuthentication])
 def get_all_items(request):
     """Get all items with real user authentication"""
     try:
@@ -45,7 +52,11 @@ def get_all_items(request):
                 'warranty': item.warranty,
                 'warranty_status': item.warranty_status,
                 'purchase_date': str(item.purchase_date) if item.purchase_date else None,
+                # User tracking fields
                 'added_by_id': item.added_by.id,
+                'added_by_username': item.added_by.username,
+                'updated_by_username': item.updated_by.username if item.updated_by else None,
+                # Timestamps
                 'created_at': item.created_at.isoformat(),
                 'updated_at': item.updated_at.isoformat(),
                 'is_active': item.is_active,
@@ -70,6 +81,7 @@ def get_all_items(request):
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
+@authentication_classes([CsrfExemptSessionAuthentication])
 def get_item_by_id(request, item_id):
     """
     Get a specific item by ID.
@@ -105,7 +117,16 @@ def get_item_by_id(request, item_id):
             'warranty': item.warranty,
             'warranty_status': item.warranty_status,
             'purchase_date': str(item.purchase_date) if item.purchase_date else None,
+            # User tracking fields
             'added_by_id': item.added_by.id,
+            'added_by_username': item.added_by.username,
+            'added_by_name': f"{item.added_by.first_name} {item.added_by.last_name}".strip() or item.added_by.username,
+            'created_by_id': item.created_by.id if item.created_by else None,
+            'created_by_username': item.created_by.username if item.created_by else None,
+            'updated_by_id': item.updated_by.id if item.updated_by else None,
+            'updated_by_username': item.updated_by.username if item.updated_by else None,
+            'updated_by_name': f"{item.updated_by.first_name} {item.updated_by.last_name}".strip() if item.updated_by else None,
+            # Timestamps
             'created_at': item.created_at.isoformat(),
             'updated_at': item.updated_at.isoformat(),
             'is_active': item.is_active,
@@ -124,28 +145,37 @@ def get_item_by_id(request, item_id):
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
+@authentication_classes([CsrfExemptSessionAuthentication])
 def create_item(request):
+    """Create new item - requires authentication"""
+    # Debug logging
+    logger.info(f"🔍 Create item request from user: {request.user}")
+    logger.info(f"   Is authenticated: {request.user.is_authenticated}")
+    logger.info(f"   Session key: {request.session.session_key}")
     """Create item(s) - handles both single and multiple items"""
     try:
         user = request.user
         logger.info(f"🔍 CREATE REQUEST from user: {user.username}")
         logger.info(f"🔍 Raw request data: {request.data}")
         
-        # Check permission
-        try:
-            if not user.auth_profile.can_add_items:  # ✅ Fixed: use auth_profile
-                logger.warning(f"❌ User {user.username} denied - role: {user.auth_profile.role}")
+        # Check permission - allow superusers/staff to bypass
+        if user.is_superuser or user.is_staff:
+            logger.info(f"✅ Superuser/staff {user.username} - bypassing permission check")
+        else:
+            try:
+                if not user.auth_profile.can_add_items:
+                    logger.warning(f"❌ User {user.username} denied - role: {user.auth_profile.role}")
+                    return Response({
+                        "error": "Permission denied",
+                        "detail": f"Your role ({user.auth_profile.role}) cannot add items"
+                    }, status=status.HTTP_403_FORBIDDEN)
+                logger.info(f"✅ User {user.username} has permission (role: {user.auth_profile.role})")
+            except Exception as profile_error:
+                logger.error(f"❌ Profile access error for {user.username}: {profile_error}")
                 return Response({
-                    "error": "Permission denied",
-                    "detail": f"Your role ({user.auth_profile.role}) cannot add items"
+                    "error": "Permission denied", 
+                    "detail": "User profile not found"
                 }, status=status.HTTP_403_FORBIDDEN)
-            logger.info(f"✅ User {user.username} has permission (role: {user.auth_profile.role})")
-        except Exception as profile_error:
-            logger.error(f"❌ Profile access error for {user.username}: {profile_error}")
-            return Response({
-                "error": "Permission denied", 
-                "detail": "User profile not found"
-            }, status=status.HTTP_403_FORBIDDEN)
         
         # ✅ Get quantity and serial numbers from request
         quantity = request.data.get('quantity', 1)
@@ -264,10 +294,28 @@ def create_item(request):
             return Response(result_dict, status=status.HTTP_201_CREATED)
         
     except ValidationError as e:
-        logger.error(f"❌ Validation error: {e}")
+        logger.error(f"❌ Pydantic validation error: {e}")
+        # Extract user-friendly messages from Pydantic errors
+        error_messages = []
+        for err in e.errors():
+            field = ' → '.join(str(loc) for loc in err.get('loc', ['field']))
+            msg = err.get('msg', 'Invalid value')
+            # Remove "Value error, " prefix that Pydantic adds
+            if msg.startswith('Value error, '):
+                msg = msg[13:]
+            error_messages.append(f"{field}: {msg}")
+        
         return Response({
             "error": "Validation failed",
-            "detail": e.errors()
+            "detail": '; '.join(error_messages)  # Return as string for easier frontend handling
+        }, status=status.HTTP_400_BAD_REQUEST)
+        
+    except ValueError as e:
+        # Catch ValueError that might escape from validators
+        logger.error(f"❌ Value error: {e}")
+        return Response({
+            "error": "Validation failed",
+            "detail": str(e)
         }, status=status.HTTP_400_BAD_REQUEST)
         
     except Exception as e:
@@ -282,6 +330,7 @@ def create_item(request):
 
 @api_view(['PUT', 'PATCH'])
 @permission_classes([IsAuthenticated])
+@authentication_classes([CsrfExemptSessionAuthentication])
 def update_item(request, item_id):
     """
     Update an existing item.
@@ -383,12 +432,26 @@ def update_item(request, item_id):
 
 @api_view(['DELETE'])
 @permission_classes([IsAuthenticated])
+@authentication_classes([CsrfExemptSessionAuthentication])
 def delete_item(request, item_id):
     """
-    Delete an item (soft delete).
+    Delete an item (soft delete). Admin only.
     """
     try:
         user = request.user
+        
+        # ✅ Check if user is admin
+        try:
+            if not user.auth_profile.can_delete_items:
+                return Response({
+                    "error": "Permission denied",
+                    "detail": "Only administrators can delete items"
+                }, status=status.HTTP_403_FORBIDDEN)
+        except Exception:
+            return Response({
+                "error": "Permission denied",
+                "detail": "User profile not found"
+            }, status=status.HTTP_403_FORBIDDEN)
         
         # ✅ Get the existing item first for audit log
         existing_item = ItemService.get_item_by_id(item_id, user)

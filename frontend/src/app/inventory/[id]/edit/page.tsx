@@ -22,6 +22,10 @@ const EditItemPage = () => {
     const fetchItem = async () => {
       try {
         setLoading(true);
+        if (!params?.id) {
+          setError('Invalid item ID');
+          return;
+        }
         const itemId = parseInt(params.id as string);
         const response = await itemsApi.getById(itemId);
         setItem(response);
@@ -34,10 +38,10 @@ const EditItemPage = () => {
       }
     };
 
-    if (params.id) {
+    if (params?.id) {
       fetchItem();
     }
-  }, [params.id]);
+  }, [params?.id]);
 
   const handleSuccess = (updatedItem: Item) => {
     // Redirect back to inventory page after successful update

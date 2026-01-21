@@ -13,17 +13,35 @@ import {
   Settings,
   LogOut,
   Wrench,
-  UserCheck
+  UserCheck,
+  Plus,
+  Shield
 } from 'lucide-react';
 
-const navigation = [
+type Permission = 
+  | 'can_add_items'
+  | 'can_assign_items'
+  | 'can_delete_items'
+  | 'can_view_reports'
+  | 'can_manage_users'
+  | 'is_admin';
+
+interface NavItem {
+  name: string;
+  href: string;
+  icon: React.ComponentType<{ className?: string }>;
+  permission?: Permission; // If undefined, visible to all
+  adminOnly?: boolean; // If true, only visible to admins
+}
+
+const navigation: NavItem[] = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
   { name: 'Inventory', href: '/inventory', icon: Package },
-  { name: 'Add Item', href: '/inventory/create', icon: Package },
-  { name: 'Assignments', href: '/assignments', icon: UserCheck },
-  { name: 'Maintenance', href: '/maintenance', icon: Wrench },
-  { name: 'Audit Logs', href: '/logs', icon: BarChart3 },
-  { name: 'Users', href: '/users', icon: Users },
+  { name: 'Add Item', href: '/inventory/create', icon: Plus, permission: 'can_add_items' },
+  { name: 'Assignments', href: '/assignments', icon: UserCheck, permission: 'can_assign_items' },
+  { name: 'Maintenance', href: '/maintenance', icon: Wrench, permission: 'can_add_items' },
+  { name: 'Audit Logs', href: '/logs', icon: BarChart3, permission: 'can_view_reports' },
+  { name: 'Users', href: '/users', icon: Users, adminOnly: true },
   { name: 'Settings', href: '/settings', icon: Settings },
 ];
 
@@ -61,6 +79,19 @@ const Sidebar: React.FC = () => {
       <nav className="mt-6 flex-1 px-3 overflow-y-auto">
         <div className="space-y-1.5">
           {navigation.map((item) => {
+            // Check permissions
+            const isAdmin = user?.permissions?.is_admin;
+            
+            // Admin-only items
+            if (item.adminOnly && !isAdmin) {
+              return null;
+            }
+            
+            // Permission-based items
+            if (item.permission && !isAdmin && !user?.permissions?.[item.permission]) {
+              return null;
+            }
+            
             const isActive = pathname === item.href;
             return (
               <Link
@@ -82,6 +113,23 @@ const Sidebar: React.FC = () => {
             );
           })}
         </div>
+
+        {/* Role Badge */}
+        {user && (
+          <div className="mt-4 mx-1 p-3 rounded-lg bg-slate-800/50 border border-slate-700">
+            <div className="flex items-center text-xs text-slate-400">
+              <Shield className="h-3.5 w-3.5 mr-2" />
+              <span>Role: </span>
+              <span className={cn(
+                "ml-1 font-semibold",
+                user.role === 'ADMIN' ? 'text-green-400' :
+                user.role === 'USER' ? 'text-blue-400' : 'text-slate-300'
+              )}>
+                {user.role || 'VIEWER'}
+              </span>
+            </div>
+          </div>
+        )}
       </nav>
 
       {/* User Profile Section */}

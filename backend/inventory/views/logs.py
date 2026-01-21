@@ -4,8 +4,9 @@ Provides endpoints for viewing audit logs and activity history.
 """
 
 from rest_framework import status
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny  # Change to IsAuthenticated when auth is ready
+from rest_framework.decorators import api_view, permission_classes, authentication_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.response import Response
 from pydantic import ValidationError
 from datetime import datetime
@@ -14,8 +15,15 @@ from ..services import AuditLogService
 from ..schemas.logs import AuditLogFilterSchema
 
 
+class CsrfExemptSessionAuthentication(SessionAuthentication):
+    """Session authentication without CSRF enforcement for API endpoints"""
+    def enforce_csrf(self, request):
+        return  # Skip CSRF check
+
+
 @api_view(['GET'])
-@permission_classes([AllowAny])  # TODO: Change to IsAuthenticated
+@permission_classes([IsAuthenticated])
+@authentication_classes([CsrfExemptSessionAuthentication])
 def get_all_logs(request):
     """
     Get all audit logs with filtering and pagination.
@@ -62,7 +70,8 @@ def get_all_logs(request):
 
 
 @api_view(['GET'])
-@permission_classes([AllowAny])  # TODO: Change to IsAuthenticated
+@permission_classes([IsAuthenticated])
+@authentication_classes([CsrfExemptSessionAuthentication])
 def get_object_history(request, object_type, object_id):
     """
     Get audit history for a specific object.
@@ -84,7 +93,8 @@ def get_object_history(request, object_type, object_id):
 
 
 @api_view(['GET'])
-@permission_classes([AllowAny])  # TODO: Change to IsAuthenticated
+@permission_classes([IsAuthenticated])
+@authentication_classes([CsrfExemptSessionAuthentication])
 def get_user_activity(request, user_id):
     """
     Get recent activity for a specific user.
@@ -106,7 +116,8 @@ def get_user_activity(request, user_id):
 
 
 @api_view(['GET'])
-@permission_classes([AllowAny])  # TODO: Change to IsAuthenticated
+@permission_classes([IsAuthenticated])
+@authentication_classes([CsrfExemptSessionAuthentication])
 def get_log_statistics(request):
     """
     Get audit log statistics and analytics.

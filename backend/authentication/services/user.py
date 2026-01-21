@@ -174,8 +174,8 @@ class UserService:
             if not UserService._can_manage_users(requesting_user):
                 raise PermissionError("Admin access required to list users")
             
-            # ✅ Build query
-            queryset = User.objects.filter(is_active=True).select_related('auth_profile')
+            # ✅ Build query - include all users (active and inactive) for admin management
+            queryset = User.objects.all().select_related('auth_profile')
             
             # ✅ Apply search filter
             if search:
@@ -207,17 +207,26 @@ class UserService:
                     'id': user.id,
                     'username': user.username,
                     'email': user.email,
+                    'first_name': user.first_name or '',
+                    'last_name': user.last_name or '',
                     'full_name': user.get_full_name() or user.username,
                     'role': profile.role,
                     'department': profile.department,
                     'position': profile.position,
+                    'employee_id': profile.employee_id,
+                    'provider': profile.provider,
+                    'provider_id': profile.provider_id,
+                    'last_sso_login': profile.last_sso_login,
                     'is_active': user.is_active,
+                    'date_joined': user.date_joined,
                     'last_login': user.last_login,
                     'permissions': {
+                        'role': profile.role,
                         'can_add_items': profile.can_add_items,
                         'can_assign_items': profile.can_assign_items,
                         'can_delete_items': profile.can_delete_items,
                         'can_view_reports': profile.can_view_reports,
+                        'can_manage_users': profile.can_manage_users,
                         'is_admin': profile.is_admin,
                     }
                 }

@@ -181,9 +181,62 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
           }
         }
       }
-    } catch (error) {
+    } catch (error: unknown) {
       console.error('Error creating item:', error);
-      setErrors({ submit: 'Failed to create item. Please try again.' });
+      
+      // Extract error message from backend response
+      let errorMessage = 'Failed to create item. Please try again.';
+      
+      if (error && typeof error === 'object' && 'response' in error) {
+        const axiosError = error as { 
+          response?: { 
+            data?: { 
+              error?: string; 
+              detail?: string | Array<{ loc?: (string | number)[]; msg?: string; message?: string; type?: string }>;
+              message?: string;
+            };
+            status?: number;
+          } 
+        };
+        const responseData = axiosError.response?.data;
+        const statusCode = axiosError.response?.status;
+        
+        console.log('🔴 Backend error response:', JSON.stringify(responseData, null, 2));
+        console.log('🔴 Status code:', statusCode);
+        
+        // Handle different error formats from backend
+        if (statusCode === 403) {
+          errorMessage = 'Permission denied. You may not have access to create items.';
+        } else if (statusCode === 401) {
+          errorMessage = 'Session expired. Please login again.';
+        } else if (responseData?.detail) {
+          // Backend returns detail as string (our new format)
+          if (typeof responseData.detail === 'string') {
+            errorMessage = responseData.detail;
+          } else if (Array.isArray(responseData.detail)) {
+            // Pydantic v2 validation errors (fallback)
+            const messages = responseData.detail.map(err => {
+              const fieldName = err.loc ? err.loc.filter(l => typeof l === 'string').join(' → ') : 'Field';
+              let message = err.msg || err.message || 'Invalid value';
+              // Remove "Value error, " prefix
+              if (message.startsWith('Value error, ')) {
+                message = message.substring(13);
+              }
+              return `${fieldName}: ${message}`;
+            });
+            errorMessage = messages.join('; ');
+          }
+        } else if (responseData?.error) {
+          errorMessage = responseData.error;
+        } else if (responseData?.message) {
+          errorMessage = responseData.message;
+        }
+      } else if (error instanceof Error) {
+        errorMessage = error.message;
+      }
+      
+      console.log('🔴 Final error message:', errorMessage);
+      setErrors({ submit: errorMessage });
     } finally {
       setIsSubmitting(false);
     }
@@ -374,7 +427,7 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Price *
+                  Price 
                 </label>
                 <input
                   type="text"
@@ -383,7 +436,6 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
                   onBlur={handlePriceBlur}
                   className="input-enhanced w-full"
                   placeholder="Enter price"
-                  required
                 />
               </div>
             </div>
@@ -425,22 +477,7 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
                 />
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Status
-                </label>
-                <select
-                  value={formData.status}
-                  onChange={(e) => setFormData(prev => ({ ...prev, status: e.target.value as Item['status'] }))}
-                  className="select-enhanced w-full"
-                >
-                  <option value="AVAILABLE">Available</option>
-                  <option value="IN_USE">In Use</option>
-                  <option value="MAINTENANCE">Maintenance</option>
-                  <option value="RETIRED">Retired</option>
-                  <option value="DAMAGED">Damaged</option>
-                </select>
-              </div>
+              
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">

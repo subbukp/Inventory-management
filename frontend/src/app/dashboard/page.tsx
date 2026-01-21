@@ -3,9 +3,11 @@
 import React, { useState, useEffect } from 'react';
 import ProtectedRoute from '@/components/auth/ProtectedRoute';
 import DashboardLayout from '@/components/layout/DashboardLayout';
-import { Card, CardHeader, CardContent } from '@/components/ui/Card';
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
+import { Badge } from '@/components/ui/Badge';
+import { Progress } from '@/components/ui/Progress';
 import Button from '@/components/ui/Button';
-import { itemsApi } from '@/lib/api';
+import { itemsApi, assignmentsApi } from '@/lib/api';
 import { Item } from '@/types';
 import { 
   Package, 
@@ -18,51 +20,133 @@ import {
   Clock,
   UserCheck,
   Wrench,
-  Activity
+  Activity,
+  CheckCircle,
+  XCircle,
+  Laptop,
+  Monitor,
+  HardDrive,
+  Usb,
+  Bell,
+  UserCircle
 } from 'lucide-react';
 import { formatCurrency, formatCurrencyCompact, formatNumber } from '@/lib/utils';
 import Link from 'next/link';
 
+interface Assignment {
+  id: number;
+  item_id: number;
+  item_name: string;
+  item_serial_number: string;
+  assigned_to_name: string;
+  expected_return_date: string | null;
+  status: string;
+}
+
 const DashboardPage = () => {
   const [items, setItems] = useState<Item[]>([]);
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const fetchItems = async () => {
+    const fetchData = async () => {
       try {
         setLoading(true);
-        const response = await itemsApi.getAll();
-        setItems(response.items);
+        const [itemsResponse, assignmentsResponse] = await Promise.all([
+          itemsApi.getAll(),
+          assignmentsApi.getAll().catch(() => ({ assignments: [] }))
+        ]);
+        setItems(itemsResponse.items);
+        setAssignments(assignmentsResponse.assignments || assignmentsResponse || []);
         setError(null);
       } catch (err) {
         console.error('Dashboard API Error:', err);
-        setError(err instanceof Error ? err.message : 'Failed to fetch items');
+        setError(err instanceof Error ? err.message : 'Failed to fetch dashboard data');
       } finally {
         setLoading(false);
       }
     };
 
-    fetchItems();
+    fetchData();
   }, []);
 
   const stats = React.useMemo(() => {
-    if (!items.length) return { totalItems: 0, totalValue: 0, availableItems: 0, inUseItems: 0 };
+    if (!items.length) return { 
+      totalItems: 0, 
+      totalValue: 0, 
+      availableItems: 0, 
+      inUseItems: 0,
+      maintenanceItems: 0,
+      availablePercentage: 0,
+      utilizationPercentage: 0,
+      maintenancePercentage: 0
+    };
 
     const totalItems = items.length;
     const totalValue = items.reduce((sum, item) => sum + (item.price * item.quantity), 0);
     const availableItems = items.filter(item => item.status === 'AVAILABLE').length;
     const inUseItems = items.filter(item => item.status === 'IN_USE').length;
+    const maintenanceItems = items.filter(item => item.status === 'MAINTENANCE').length;
 
     return {
       totalItems,
       totalValue,
       availableItems,
       inUseItems,
+      maintenanceItems,
       availablePercentage: Math.round((availableItems / totalItems) * 100),
       utilizationPercentage: Math.round((inUseItems / totalItems) * 100),
+      maintenancePercentage: Math.round((maintenanceItems / totalItems) * 100),
     };
   }, [items]);
+
+  // Calculate overdue returns
+  const overdueReturns = React.useMemo(() => {
+    const today = new Date();
+    return assignments
+      .filter(assignment => {
+        if (!assignment.expected_return_date || assignment.status !== 'ACTIVE') return false;
+        const returnDate = new Date(assignment.expected_return_date);
+        return returnDate < today;
+      })
+      .map(assignment => {
+        const returnDate = new Date(assignment.expected_return_date!);
+        const daysOverdue = Math.floor((today.getTime() - returnDate.getTime()) / (1000 * 60 * 60 * 24));
+        return {
+          id: assignment.id,
+          device: assignment.item_name,
+          deviceId: assignment.item_serial_number,
+          user: assignment.assigned_to_name,
+          returnDate: assignment.expected_return_date,
+          daysOverdue,
+        };
+      })
+      .sort((a, b) => b.daysOverdue - a.daysOverdue);
+  }, [assignments]);
+
+  // Calculate category stats
+  const categoryStats = React.useMemo(() => {
+    const categories: Record<string, { total: number; available: number; inUse: number; maintenance: number }> = {};
+    
+    items.forEach(item => {
+      if (!categories[item.category]) {
+        categories[item.category] = { total: 0, available: 0, inUse: 0, maintenance: 0 };
+      }
+      categories[item.category].total += item.quantity;
+      if (item.status === 'AVAILABLE') categories[item.category].available += item.quantity;
+      if (item.status === 'IN_USE') categories[item.category].inUse += item.quantity;
+      if (item.status === 'MAINTENANCE') categories[item.category].maintenance += item.quantity;
+    });
+
+    return Object.entries(categories).map(([name, stats]) => ({
+      name,
+      ...stats,
+      fullyAssigned: stats.available === 0 && stats.total > 0,
+    }));
+  }, [items]);
+
+  const fullyAssignedCategories = categoryStats.filter(cat => cat.fullyAssigned);
 
   const headerActions = (
     <div className="flex space-x-4">
@@ -110,11 +194,6 @@ const DashboardPage = () => {
                   <div className="text-4xl font-extrabold tracking-tight">{stats.totalItems}</div>
                   <div className="text-indigo-100 text-sm font-semibold uppercase tracking-wider">Total Items</div>
                 </div>
-                <div className="w-px h-16 bg-white/30"></div>
-                <div className="text-right">
-                  <div className="text-4xl font-extrabold tracking-tight">{formatCurrencyCompact(stats.totalValue)}</div>
-                  <div className="text-indigo-100 text-sm font-semibold uppercase tracking-wider">Total Value</div>
-                </div>
               </div>
             </div>
           </div>
@@ -131,99 +210,242 @@ const DashboardPage = () => {
             </Card>
           )}
 
-          {/* Main Stats Grid */}
+          {/* Main Stats Grid - Updated with Maintenance */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
             <StatsCard
               title="Total Items"
               value={formatNumber(stats.totalItems)}
-              change={{ value: 12, trend: 'up' }}
               icon={<Package className="h-6 w-6 text-blue-600" />}
-              loading={loading}
-            />
-            
-            <StatsCard
-              title="Total Value"
-              value={formatCurrencyCompact(stats.totalValue)}
-              change={{ value: 8, trend: 'up' }}
-              icon={<IndianRupee className="h-6 w-6 text-green-600" />}
-              subtitle="Inventory worth"
               loading={loading}
             />
             
             <StatsCard
               title="Available Items"
               value={`${formatNumber(stats.availableItems)} (${stats.availablePercentage}%)`}
-              change={{ value: 3, trend: 'up' }}
-              icon={<TrendingUp className="h-6 w-6 text-blue-600" />}
+              icon={<CheckCircle className="h-6 w-6 text-emerald-600" />}
               loading={loading}
             />
             
             <StatsCard
               title="In Use"
               value={`${formatNumber(stats.inUseItems)} (${stats.utilizationPercentage}%)`}
-              change={{ value: 0, trend: 'up' }}
-              icon={<Package className="h-6 w-6 text-purple-600" />}
+              icon={<Package className="h-6 w-6 text-blue-600" />}
+              loading={loading}
+            />
+            
+            <StatsCard
+              title="Maintenance"
+              value={`${formatNumber(stats.maintenanceItems)} (${stats.maintenancePercentage}%)`}
+              icon={<Wrench className="h-6 w-6 text-amber-600" />}
+              subtitle="Under repair"
               loading={loading}
             />
           </div>
 
-          {/* Interactive Quick Actions */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
-            <Link href="/inventory/create" className="group">
-              <div className="relative overflow-hidden bg-gradient-to-br from-blue-50 to-indigo-100 hover:from-blue-100 hover:to-indigo-200 border-2 border-blue-200/60 hover:border-blue-300 rounded-2xl p-6 transition-all duration-300 group-hover:shadow-2xl group-hover:shadow-blue-500/20 group-hover:-translate-y-1 cursor-pointer">
-                <div className="flex items-center">
-                  <div className="w-14 h-14 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-xl flex items-center justify-center mr-4 shadow-lg group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300">
-                    <Plus className="h-7 w-7 text-white" />
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-bold text-slate-800 mb-0.5">Add Item</h3>
-                    <p className="text-sm text-slate-600 font-medium">Create new items</p>
-                  </div>
-                </div>
-              </div>
-            </Link>
+          {/* Inventory by Category Section */}
+          <div className="space-y-6 mt-10">
+            <div className="mb-6">
+              <h2 className="text-2xl font-bold">Inventory by Category</h2>
+              <p className="text-slate-600 mt-1">Detailed breakdown of all inventory items</p>
+            </div>
+            
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {categoryStats.map((cat) => {
+                const availablePercent = cat.total > 0 ? (cat.available / cat.total) * 100 : 0;
+                const inUsePercent = cat.total > 0 ? (cat.inUse / cat.total) * 100 : 0;
+                const maintenancePercent = cat.total > 0 ? (cat.maintenance / cat.total) * 100 : 0;
+                const isFullyAssigned = cat.available === 0;
 
-            <Link href="/inventory" className="group">
-              <div className="relative overflow-hidden bg-gradient-to-br from-purple-50 to-pink-100 hover:from-purple-100 hover:to-pink-200 border-2 border-purple-200/60 hover:border-purple-300 rounded-2xl p-6 transition-all duration-300 group-hover:shadow-2xl group-hover:shadow-purple-500/20 group-hover:-translate-y-1 cursor-pointer">
-                <div className="flex items-center">
-                  <div className="w-14 h-14 bg-gradient-to-br from-purple-500 to-pink-600 rounded-xl flex items-center justify-center mr-4 shadow-lg group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300">
-                    <Package className="h-7 w-7 text-white" />
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-bold text-slate-800 mb-0.5">Inventory</h3>
-                    <p className="text-sm text-slate-600 font-medium">Browse items</p>
-                  </div>
-                </div>
-              </div>
-            </Link>
+                // Icon based on category
+                const getCategoryIcon = (category: string) => {
+                  const name = category.toUpperCase();
+                  if (name.includes('LAPTOP')) return Laptop;
+                  if (name.includes('PENDRIVE') || name.includes('USB')) return Usb;
+                  if (name.includes('RPI') || name.includes('PI')) return HardDrive;
+                  if (name.includes('MONITOR')) return Monitor;
+                  return Package;
+                };
 
-            <Link href="/assignments" className="group">
-              <div className="relative overflow-hidden bg-gradient-to-br from-yellow-50 to-orange-100 hover:from-yellow-100 hover:to-orange-200 border-2 border-yellow-200/60 hover:border-yellow-300 rounded-2xl p-6 transition-all duration-300 group-hover:shadow-2xl group-hover:shadow-yellow-500/20 group-hover:-translate-y-1 cursor-pointer">
-                <div className="flex items-center">
-                  <div className="w-14 h-14 bg-gradient-to-br from-yellow-500 to-orange-600 rounded-xl flex items-center justify-center mr-4 shadow-lg group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300">
-                    <UserCheck className="h-7 w-7 text-white" />
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-bold text-slate-800 mb-0.5">Assignments</h3>
-                    <p className="text-sm text-slate-600 font-medium">Manage assignments</p>
-                  </div>
-                </div>
-              </div>
-            </Link>
+                const Icon = getCategoryIcon(cat.name);
+                const colorClass = 
+                  cat.name.toUpperCase().includes('LAPTOP') ? 'from-blue-500 to-indigo-600' :
+                  cat.name.toUpperCase().includes('PENDRIVE') ? 'from-purple-500 to-pink-600' :
+                  cat.name.toUpperCase().includes('RPI') ? 'from-emerald-500 to-teal-600' :
+                  'from-slate-500 to-slate-600';
 
-            <Link href="/logs" className="group">
-              <div className="relative overflow-hidden bg-gradient-to-br from-green-50 to-emerald-100 hover:from-green-100 hover:to-emerald-200 border-2 border-green-200/60 hover:border-green-300 rounded-2xl p-6 transition-all duration-300 group-hover:shadow-2xl group-hover:shadow-green-500/20 group-hover:-translate-y-1 cursor-pointer">
-                <div className="flex items-center">
-                  <div className="w-14 h-14 bg-gradient-to-br from-green-500 to-emerald-600 rounded-xl flex items-center justify-center mr-4 shadow-lg group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300">
-                    <BarChart3 className="h-7 w-7 text-white" />
+                return (
+                  <Card key={cat.name} className="border-none shadow-lg hover:shadow-xl transition-shadow">
+                    <CardHeader className="pb-4">
+                      <div className="flex items-center justify-between">
+                        <div className={`p-3 rounded-xl bg-gradient-to-br ${colorClass}`}>
+                          <Icon className="w-6 h-6 text-white" />
+                        </div>
+                        <div className="flex flex-col items-end gap-1">
+                          <Badge variant="secondary" className="text-sm">
+                            {cat.total} units
+                          </Badge>
+                          {isFullyAssigned && (
+                            <Badge variant="destructive" className="text-xs">
+                              Fully Assigned
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
+                      <CardTitle className="mt-4">{cat.name}</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      {/* Available */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between text-sm">
+                          <span className="flex items-center gap-2 text-emerald-600">
+                            <CheckCircle className="w-4 h-4" />
+                            Available
+                          </span>
+                          <span className="font-semibold">
+                            {cat.available} ({availablePercent.toFixed(0)}%)
+                          </span>
+                        </div>
+                        <Progress 
+                          value={availablePercent} 
+                          className="h-2 bg-emerald-100"
+                          indicatorClassName="bg-emerald-600"
+                        />
+                      </div>
+
+                      {/* In Use */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between text-sm">
+                          <span className="flex items-center gap-2 text-blue-600">
+                            <Package className="w-4 h-4" />
+                            In Use
+                          </span>
+                          <span className="font-semibold">
+                            {cat.inUse} ({inUsePercent.toFixed(0)}%)
+                          </span>
+                        </div>
+                        <Progress 
+                          value={inUsePercent} 
+                          className="h-2 bg-blue-100"
+                          indicatorClassName="bg-blue-600"
+                        />
+                      </div>
+
+                      {/* Maintenance */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between text-sm">
+                          <span className="flex items-center gap-2 text-amber-600">
+                            <Wrench className="w-4 h-4" />
+                            Maintenance
+                          </span>
+                          <span className="font-semibold">
+                            {cat.maintenance} ({maintenancePercent.toFixed(0)}%)
+                          </span>
+                        </div>
+                        <Progress 
+                          value={maintenancePercent} 
+                          className="h-2 bg-amber-100"
+                          indicatorClassName="bg-amber-600"
+                        />
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Alerts and Warnings Section */}
+          <div className="space-y-6 mt-10">
+            <h2 className="text-2xl font-bold flex items-center gap-2">
+              <AlertTriangle className="w-6 h-6 text-red-600" />
+              Alerts & Warnings
+            </h2>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Fully Assigned Categories */}
+              {fullyAssignedCategories.length > 0 && (
+                <Card className="border-red-200 shadow-lg">
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2 text-red-700">
+                      <XCircle className="w-5 h-5" />
+                      Fully Assigned Categories
+                    </CardTitle>
+                    <CardDescription>No available units in these categories</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {fullyAssignedCategories.map((cat) => (
+                      <div
+                        key={cat.name}
+                        className="flex items-center gap-3 p-3 rounded-lg bg-red-50 border border-red-200"
+                      >
+                        <Laptop className="w-8 h-8 text-red-600" />
+                        <div className="flex-1">
+                          <p className="font-semibold text-red-700">{cat.name}</p>
+                          <p className="text-sm text-slate-600">
+                            {cat.inUse} in use, {cat.maintenance} in maintenance
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              )}
+            </div>
+
+            {/* Overdue Returns */}
+            {overdueReturns.length > 0 && (
+              <Card className="border-red-300 shadow-lg bg-gradient-to-br from-red-50 to-orange-50">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-red-700">
+                    <AlertTriangle className="w-6 h-6" />
+                    Overdue Returns - Action Required
+                  </CardTitle>
+                  <CardDescription className="text-red-600 font-medium">
+                    {overdueReturns.length} device{overdueReturns.length !== 1 ? "s" : ""} past return date
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-3">
+                    {overdueReturns.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between p-4 rounded-lg bg-white border-2 border-red-200 shadow-sm"
+                      >
+                        <div className="flex items-center gap-4 flex-1">
+                          <div className="p-3 bg-red-100 rounded-lg">
+                            <AlertTriangle className="w-6 h-6 text-red-600" />
+                          </div>
+                          <div className="flex-1">
+                            <div className="flex items-center gap-2 mb-1">
+                              <p className="font-bold text-lg text-red-700">{item.device}</p>
+                              <Badge variant="outline" className="text-xs">
+                                {item.deviceId}
+                              </Badge>
+                            </div>
+                            <div className="flex items-center gap-4 text-sm">
+                              <p className="flex items-center gap-1 font-medium">
+                                <UserCircle className="w-4 h-4" />
+                                {item.user}
+                              </p>
+                              <p className="text-slate-600">Due: {item.returnDate}</p>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <Badge variant="destructive" className="text-base font-bold px-3 py-1">
+                            {item.daysOverdue} day{item.daysOverdue !== 1 ? "s" : ""} overdue
+                          </Badge>
+                          <Button variant="default" size="sm" className="bg-red-600 hover:bg-red-700 text-white">
+                            <Bell className="w-4 h-4 mr-2" />
+                            Notify
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                  <div>
-                    <h3 className="text-lg font-bold text-slate-800 mb-0.5">Audit Logs</h3>
-                    <p className="text-sm text-slate-600 font-medium">View activity</p>
-                  </div>
-                </div>
-              </div>
-            </Link>
+                </CardContent>
+              </Card>
+            )}
           </div>
         </div>
       </DashboardLayout>

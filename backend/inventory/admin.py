@@ -153,8 +153,8 @@ class ItemsAdmin(admin.ModelAdmin):
 
 
 @admin.register(UserProfile)
-class UserProfileAdmin(admin.ModelAdmin):
-    """Admin interface for UserProfile model"""
+class InventoryUserProfileAdmin(admin.ModelAdmin):
+    """Admin interface for Inventory UserProfile model (legacy - use Authentication UserProfile for permissions)"""
     
     list_display = [
         'user',

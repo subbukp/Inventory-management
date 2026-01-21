@@ -7,6 +7,11 @@ export const metadata: Metadata = {
   description: "Modern inventory management with real-time tracking",
 };
 
+// ✅ Force dynamic rendering - disable static generation
+export const dynamic = 'force-dynamic';
+export const dynamicParams = true;
+export const revalidate = 0;
+
 export default function RootLayout({
   children,
 }: Readonly<{

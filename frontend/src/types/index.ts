@@ -36,7 +36,16 @@ export interface Item {
   warranty?: number;
   warranty_status: 'ACTIVE' | 'EXPIRED' | 'VOID' | 'UNKNOWN';
   purchase_date: string;
+  // User tracking fields
   added_by_id: number;
+  added_by_username?: string;
+  added_by_name?: string;
+  created_by_id?: number;
+  created_by_username?: string;
+  updated_by_id?: number;
+  updated_by_username?: string;
+  updated_by_name?: string;
+  // Timestamps
   created_at: string;
   updated_at: string;
   is_active: boolean;
@@ -51,7 +60,7 @@ export interface ItemListResponse {
 export interface CreateItemData {
   name: string;
   description?: string;
-  price: number | string;
+  price?: number | string;
   quantity: number | string;
   serial_number: string;
   serial_numbers?: string[];

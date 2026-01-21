@@ -28,22 +28,31 @@ API Design:
 
 from django.urls import path, include
 from .views import get_auth_status, get_current_user, logout_user, logout_redirect
+from .views.simple_auth import simple_login, simple_logout
+from .views import user as user_views
 
 # Note: No app_name here because we're including social_django.urls with its own namespace
 
 urlpatterns = [
+    # ✅ Simple Authentication (username/password)
+    path('api/login/', simple_login, name='simple_login'),
+    
     # ✅ Authentication Status API
     path('api/status/', get_auth_status, name='auth_status'),
     path('api/me/', get_current_user, name='current_user'),
 
     # ✅ Session Management API
-    path('api/logout/', logout_user, name='logout'),
+    path('api/logout/', simple_logout, name='simple_logout'),  # Use simple logout
+    path('api/logout-old/', logout_user, name='logout'),  # Keep old one for compatibility
     path('logout-redirect/', logout_redirect, name='logout_redirect'),
 
-    # ✅ User Management API (will be created when user views are ready)
-    # path('api/users/', user_views.list_users, name='list_users'),
-    # path('api/users/<int:user_id>/', user_views.get_user_profile, name='user_profile'),
-    # path('api/users/<int:user_id>/update/', user_views.update_user_profile, name='update_user_profile'),
+    # ✅ User Management API (admin only)
+    path('api/users/', user_views.list_users, name='list_users'),
+    path('api/users/create/', user_views.create_user, name='create_user'),
+    path('api/users/<int:user_id>/', user_views.get_user_profile, name='user_profile'),
+    path('api/users/<int:user_id>/update/', user_views.update_user_profile, name='update_user_profile'),
+    path('api/users/<int:user_id>/delete/', user_views.delete_user, name='delete_user'),
+    path('api/users/<int:user_id>/restore/', user_views.restore_user, name='restore_user'),
 
     # Note: Social Auth URLs are included in main urls.py at /auth/ level
 ]
