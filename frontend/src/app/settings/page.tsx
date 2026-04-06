@@ -5,22 +5,24 @@ import ProtectedRoute from '@/components/auth/ProtectedRoute';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Card, CardHeader, CardContent } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
+import { usersApi } from '@/lib/api';
+import { useAuth } from '@/contexts/AuthContext';
 import { 
   Settings, 
   Save, 
   RefreshCw,
   Bell,
   Shield,
-  Database,
-  Mail,
-  Globe,
-  Palette,
-  Monitor,
-  Smartphone,
-  Download
+  Key,
+  Eye,
+  EyeOff,
+  CheckCircle,
+  AlertCircle
 } from 'lucide-react';
 
 const SettingsPage = () => {
+  const { user } = useAuth();
+  const isAdmin = user?.permissions?.is_admin || false;
   const [settings, setSettings] = useState({
     // System Settings
     system_name: 'Qinventory',
@@ -50,6 +52,59 @@ const SettingsPage = () => {
   });
 
   const [saving, setSaving] = useState(false);
+
+  // Password change state
+  const [passwordData, setPasswordData] = useState({
+    current_password: '',
+    new_password: '',
+    confirm_password: ''
+  });
+  const [showPasswords, setShowPasswords] = useState({
+    current: false,
+    new: false,
+    confirm: false
+  });
+  const [passwordChanging, setPasswordChanging] = useState(false);
+  const [passwordMessage, setPasswordMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const handlePasswordChange = async () => {
+    setPasswordMessage(null);
+    
+    // Client-side validation
+    if (!passwordData.current_password) {
+      setPasswordMessage({ type: 'error', text: 'Current password is required' });
+      return;
+    }
+    if (!passwordData.new_password) {
+      setPasswordMessage({ type: 'error', text: 'New password is required' });
+      return;
+    }
+    if (passwordData.new_password.length < 8) {
+      setPasswordMessage({ type: 'error', text: 'New password must be at least 8 characters long' });
+      return;
+    }
+    if (passwordData.new_password !== passwordData.confirm_password) {
+      setPasswordMessage({ type: 'error', text: 'New passwords do not match' });
+      return;
+    }
+    if (passwordData.current_password === passwordData.new_password) {
+      setPasswordMessage({ type: 'error', text: 'New password must be different from current password' });
+      return;
+    }
+
+    setPasswordChanging(true);
+    try {
+      await usersApi.changePassword(passwordData);
+      setPasswordMessage({ type: 'success', text: 'Password changed successfully!' });
+      setPasswordData({ current_password: '', new_password: '', confirm_password: '' });
+    } catch (error: unknown) {
+      const axiosError = error as { response?: { data?: { detail?: string } } };
+      const errorMessage = axiosError.response?.data?.detail || 'Failed to change password. Please try again.';
+      setPasswordMessage({ type: 'error', text: errorMessage });
+    } finally {
+      setPasswordChanging(false);
+    }
+  };
 
   const handleSave = async () => {
     setSaving(true);
@@ -86,7 +141,7 @@ const SettingsPage = () => {
     }
   };
 
-  const headerActions = (
+  const headerActions = isAdmin ? (
     <div className="flex space-x-3">
       <Button variant="outline" onClick={handleReset}>
         <RefreshCw className="mr-2 h-4 w-4" />
@@ -97,16 +152,134 @@ const SettingsPage = () => {
         Save Settings
       </Button>
     </div>
-  );
+  ) : null;
 
   return (
     <ProtectedRoute>
       <DashboardLayout 
         title="Settings" 
-        subtitle="System configuration and preferences"
+        subtitle={isAdmin ? "System configuration and preferences" : "Update your account settings"}
         headerActions={headerActions}
       >
         <div className="max-w-4xl mx-auto space-y-8">
+          {/* Change Password - Available for all users */}
+          <Card>
+            <CardHeader>
+              <div className="flex items-center">
+                <div className="p-3 bg-gradient-to-br from-purple-500 to-purple-600 rounded-xl mr-4">
+                  <Key className="h-6 w-6 text-white" />
+                </div>
+                <div>
+                  <h2 className="heading-enhanced text-2xl">Change Password</h2>
+                  <p className="text-enhanced">Update your account password</p>
+                </div>
+              </div>
+            </CardHeader>
+            
+            <CardContent>
+              {passwordMessage && (
+                <div className={`mb-6 p-4 rounded-xl flex items-center ${
+                  passwordMessage.type === 'success' 
+                    ? 'bg-green-50 border border-green-200' 
+                    : 'bg-red-50 border border-red-200'
+                }`}>
+                  {passwordMessage.type === 'success' ? (
+                    <CheckCircle className="h-5 w-5 text-green-600 mr-3 flex-shrink-0" />
+                  ) : (
+                    <AlertCircle className="h-5 w-5 text-red-600 mr-3 flex-shrink-0" />
+                  )}
+                  <span className={passwordMessage.type === 'success' ? 'text-green-800' : 'text-red-800'}>
+                    {passwordMessage.text}
+                  </span>
+                </div>
+              )}
+
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Current Password *
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showPasswords.current ? 'text' : 'password'}
+                      value={passwordData.current_password}
+                      onChange={(e) => setPasswordData(prev => ({ ...prev, current_password: e.target.value }))}
+                      className="input-enhanced w-full pr-12"
+                      placeholder="Enter your current password"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPasswords(prev => ({ ...prev, current: !prev.current }))}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                    >
+                      {showPasswords.current ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    New Password *
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showPasswords.new ? 'text' : 'password'}
+                      value={passwordData.new_password}
+                      onChange={(e) => setPasswordData(prev => ({ ...prev, new_password: e.target.value }))}
+                      className="input-enhanced w-full pr-12"
+                      placeholder="Enter new password (min. 8 characters)"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPasswords(prev => ({ ...prev, new: !prev.new }))}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                    >
+                      {showPasswords.new ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                    </button>
+                  </div>
+                  <p className="mt-1 text-xs text-gray-500">Must be at least 8 characters long</p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Confirm New Password *
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showPasswords.confirm ? 'text' : 'password'}
+                      value={passwordData.confirm_password}
+                      onChange={(e) => setPasswordData(prev => ({ ...prev, confirm_password: e.target.value }))}
+                      className="input-enhanced w-full pr-12"
+                      placeholder="Confirm your new password"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPasswords(prev => ({ ...prev, confirm: !prev.confirm }))}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                    >
+                      {showPasswords.confirm ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="pt-4">
+                  <Button 
+                    variant="primary" 
+                    onClick={handlePasswordChange} 
+                    loading={passwordChanging}
+                    disabled={!passwordData.current_password || !passwordData.new_password || !passwordData.confirm_password}
+                  >
+                    <Key className="mr-2 h-4 w-4" />
+                    Change Password
+                  </Button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Admin-only settings below */}
+          {isAdmin && (
+            <>
           {/* System Settings */}
           <Card>
             <CardHeader>
@@ -310,6 +483,8 @@ const SettingsPage = () => {
               </div>
             </CardContent>
           </Card>
+            </>
+          )}
         </div>
       </DashboardLayout>
     </ProtectedRoute>

@@ -1,23 +1,31 @@
 version: '3.8'
 
 # ============================================================================
-# INVENTORY MANAGEMENT SYSTEM - SIMPLE AUTH (No Keycloak)
+# INVENTORY MANAGEMENT SYSTEM - MAIN DOCKER COMPOSE
 # ============================================================================
-# This compose file uses simple username/password authentication
-# No OAuth/Keycloak required
+# This compose file uses a single .env file in the root directory
+# 
+# Usage:
+#   Development: cp .env.development .env && docker-compose up
+#   Production:  cp .env.example .env && edit .env && docker-compose up -d
+#
+# Environment Variables:
+#   All services read from the root .env file
+#   Docker Compose automatically loads .env from the same directory
 # ============================================================================
 
 services:
   # --------------------------------------------------------------------------
-  # PostgreSQL Database
+  # PostgreSQL Database (Main Application DB)
   # --------------------------------------------------------------------------
   postgres:
     image: postgres:15-alpine
     container_name: inventory-postgres
     environment:
-      POSTGRES_DB: ${DB_NAME:-inventory_mgmt}
-      POSTGRES_USER: ${DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-inventory_password}
+      POSTGRES_DB: ${DB_NAME:-inventory_db}
+      POSTGRES_USER: ${DB_USER:-qure}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-inventory123}
+      POSTGRES_HOST_AUTH_METHOD: ${POSTGRES_AUTH_METHOD:-trust}
     ports:
       - "${DB_PORT:-5432}:5432"
     volumes:
@@ -33,18 +41,59 @@ services:
     restart: unless-stopped
 
   # --------------------------------------------------------------------------
+  # Keycloak (Authentication & SSO)
+  # --------------------------------------------------------------------------
+  keycloak:
+    image: quay.io/keycloak/keycloak:23.0
+    container_name: inventory-keycloak
+    environment:
+      # Keycloak Admin Credentials
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      
+      # Database Configuration (Keycloak needs its own DB)
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/${KEYCLOAK_DB_NAME:-keycloak}
+      KC_DB_USERNAME: ${DB_USER:-qure}
+      KC_DB_PASSWORD: ${DB_PASSWORD:-inventory123}
+      
+      # Proxy Configuration (for production behind nginx)
+      KC_PROXY: ${KEYCLOAK_PROXY:-edge}
+    command:
+      - start-dev
+    ports:
+      - "${KEYCLOAK_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - keycloak_data:/opt/keycloak/data
+    networks:
+      - inventory-network
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080;echo -e 'GET /health/ready HTTP/1.1\r\nhost: http://localhost\r\nConnection: close\r\n\r\n' >&3;grep 'HTTP/1.1 200 OK' <&3"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+
+  # --------------------------------------------------------------------------
   # Backend Django Application
   # --------------------------------------------------------------------------
   backend:
-    image: qureai/inventory_backend:v1.3
+    image: qure/inventory_backend:v1.2
     container_name: inventory-backend
     ports:
       - "8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    # Mount .env file directly into the container
     volumes:
-      - ./.env:/app/.env:ro
+      - ./.env:/app/.env:ro  # Read-only mount
       - ./backend/logs:/app/logs
       - backend_static:/app/staticfiles
       - backend_media:/app/media
@@ -67,20 +116,23 @@ services:
   # Frontend Next.js Application
   # --------------------------------------------------------------------------
   frontend:
-    image: qureai/inventory_frontend:v1.4
+    image: qure/inventory_frontend:v1.2
     container_name: inventory-frontend
     ports:
       - "3001:3001"
     depends_on:
       backend:
         condition: service_healthy
+    # Mount .env file directly into the container
     volumes:
-      - ./.env:/app/.env:ro
+      - ./.env:/app/.env:ro  # Read-only mount
     environment:
+      # These need to be set at build time for Next.js
       - NODE_ENV=${NODE_ENV:-production}
       - PORT=3001
       - HOSTNAME=0.0.0.0
       - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      - NEXT_PUBLIC_AUTH_PROVIDER=${NEXT_PUBLIC_AUTH_PROVIDER:-keycloak}
       - NEXT_TELEMETRY_DISABLED=1
     networks:
       - inventory-network
@@ -112,10 +164,12 @@ volumes:
   postgres_data:
     driver: local
     name: inventory_postgres_data
+  keycloak_data:
+    driver: local
+    name: inventory_keycloak_data
   backend_static:
     driver: local
     name: inventory_backend_static
   backend_media:
     driver: local
     name: inventory_backend_media
-

@@ -52,6 +52,7 @@ class ItemBaseSchema(BaseModel):
     supplier: Optional[str] = Field(None, max_length=255, description="Supplier name")
     model: Optional[str] = Field(None, max_length=255, description="Model name")
     location: Optional[str] = Field(None, max_length=255, description="Physical location")
+    assigned_to_project: Optional[str] = Field(None, max_length=255, description="Project this item is assigned to")
     status: ItemStatus = Field(default=ItemStatus.AVAILABLE, description="Current status")
     warranty: Optional[int] = Field(None, ge=0, description="Warranty period in months")
     warranty_status: WarrantyStatus = Field(default=WarrantyStatus.UNKNOWN, description="Warranty status")
@@ -99,7 +100,7 @@ class ItemBaseSchema(BaseModel):
             raise ValueError('Warranty period must be a positive number (in months).')
         return v
 
-    @field_validator('description', 'brand', 'supplier', 'model', 'location', mode='before')
+    @field_validator('description', 'brand', 'supplier', 'model', 'location', 'assigned_to_project', mode='before')
     @classmethod
     def validate_optional_strings(cls, v):
         if v == "":
@@ -168,6 +169,7 @@ class ItemUpdateSchema(BaseModel):
     supplier: Optional[str] = Field(None, max_length=255)
     model: Optional[str] = Field(None, max_length=255)
     location: Optional[str] = Field(None, max_length=255)
+    assigned_to_project: Optional[str] = Field(None, max_length=255)
     status: Optional[ItemStatus] = None
     warranty: Optional[int] = Field(None, ge=0)
     warranty_status: Optional[WarrantyStatus] = None
@@ -207,7 +209,7 @@ class ItemUpdateSchema(BaseModel):
             raise ValueError('Warranty period must be a positive number (in months).')
         return v
 
-    @field_validator('description', 'brand', 'supplier', 'model', 'location', mode='before')
+    @field_validator('description', 'brand', 'supplier', 'model', 'location', 'assigned_to_project', mode='before')
     @classmethod
     def validate_optional_strings(cls, v):
         if v == "":

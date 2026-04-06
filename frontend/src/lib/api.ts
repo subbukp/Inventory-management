@@ -226,6 +226,20 @@ export const usersApi = {
     const response = await authApi.post(`/api/users/${id}/restore/`);
     return response.data;
   },
+
+  changePassword: async (data: { 
+    current_password: string; 
+    new_password: string; 
+    confirm_password: string 
+  }): Promise<{ message: string }> => {
+    const response = await authApi.post('/api/change-password/', data);
+    return response.data;
+  },
+
+  adminResetPassword: async (id: number, new_password: string): Promise<{ message: string }> => {
+    const response = await authApi.post(`/api/users/${id}/reset-password/`, { new_password });
+    return response.data;
+  },
 };
 
 // Employees API (Slack integration)

@@ -10,6 +10,7 @@ export interface User {
   position?: string;
   permissions: {
     can_add_items: boolean;
+    can_edit_items: boolean;
     can_assign_items: boolean;
     can_delete_items: boolean;
     can_view_reports: boolean;
@@ -32,6 +33,7 @@ export interface Item {
   supplier?: string;
   model?: string;
   location?: string;
+  assigned_to_project?: string;
   status: 'AVAILABLE' | 'IN_USE' | 'MAINTENANCE' | 'RETIRED' | 'DAMAGED';
   warranty?: number;
   warranty_status: 'ACTIVE' | 'EXPIRED' | 'VOID' | 'UNKNOWN';
@@ -69,6 +71,7 @@ export interface CreateItemData {
   supplier?: string;
   model?: string;
   location?: string;
+  assigned_to_project?: string;
   status?: Item['status'];
   warranty?: number;
   warranty_status?: Item['warranty_status'];

@@ -35,7 +35,7 @@ urlpatterns = [
     path('', include('inventory.urls')),
 
     # ✅ Social Auth URLs (must be at root level with namespace)
-    path('auth/', include('social_django.urls', namespace='social')),
+    #path('auth/', include('social_django.urls', namespace='social')),
 
     # ✅ Authentication API endpoints
     path('auth/', include('authentication.urls')),

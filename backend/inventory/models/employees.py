@@ -46,13 +46,13 @@ class Employee(BaseModel):
     )
     
     display_name = models.CharField(
-        max_length=200,
+        max_length=500,
         blank=True,
         help_text="Display name set by user"
     )
     
     real_name = models.CharField(
-        max_length=200,
+        max_length=500,
         blank=True,
         help_text="Real name from Slack profile"
     )
@@ -83,7 +83,7 @@ class Employee(BaseModel):
     
     # Professional information
     title = models.CharField(
-        max_length=200,
+        max_length=500,
         blank=True,
         help_text="Job title"
     )

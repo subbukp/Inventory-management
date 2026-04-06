@@ -34,7 +34,7 @@ interface Employee {
 }
 
 interface AssignmentFormData {
-  item_id: string;
+  selected_item_ids: number[];
   selected_employee: Employee | null;
   assignment_date: string;
   expected_return_date: string;
@@ -54,7 +54,7 @@ const AssignItemPage = () => {
   const [showEmployeeDropdown, setShowEmployeeDropdown] = useState(false);
   
   const [formData, setFormData] = useState<AssignmentFormData>({
-    item_id: '',
+    selected_item_ids: [],
     selected_employee: null,
     assignment_date: new Date().toISOString().split('T')[0],
     expected_return_date: '',
@@ -62,7 +62,7 @@ const AssignItemPage = () => {
     priority: 'MEDIUM',
   });
 
-  const [selectedItem, setSelectedItem] = useState<Item | null>(null);
+  const [itemSearch, setItemSearch] = useState('');
 
   useEffect(() => {
     const fetchItems = async () => {
@@ -125,29 +125,41 @@ const AssignItemPage = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  useEffect(() => {
-    if (formData.item_id) {
-      const item = items.find(i => i.id.toString() === formData.item_id);
-      setSelectedItem(item || null);
-    } else {
-      setSelectedItem(null);
-    }
-  }, [formData.item_id, items]);
+  const selectedItems = items.filter(i => formData.selected_item_ids.includes(i.id));
+
+  const filteredAvailableItems = items.filter(item => {
+    if (formData.selected_item_ids.includes(item.id)) return false;
+    if (!itemSearch) return true;
+    const q = itemSearch.toLowerCase();
+    return item.name.toLowerCase().includes(q) ||
+      item.serial_number.toLowerCase().includes(q) ||
+      (item.brand || '').toLowerCase().includes(q) ||
+      item.category.toLowerCase().includes(q);
+  });
+
+  const toggleItem = (id: number) => {
+    setFormData(prev => ({
+      ...prev,
+      selected_item_ids: prev.selected_item_ids.includes(id)
+        ? prev.selected_item_ids.filter(i => i !== id)
+        : [...prev.selected_item_ids, id]
+    }));
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
     // Validation
     const newErrors: Record<string, string> = {};
-    
-    if (!formData.item_id) {
-      newErrors.item_id = 'Please select an item to assign';
+
+    if (formData.selected_item_ids.length === 0) {
+      newErrors.item_id = 'Please select at least one item to assign';
     }
-    
+
     if (!formData.selected_employee) {
-      newErrors.selected_employee = 'Please select an employee to assign the item to';
+      newErrors.selected_employee = 'Please select an employee to assign the items to';
     }
-    
+
     if (!formData.assignment_date) {
       newErrors.assignment_date = 'Please select an assignment date';
     }
@@ -156,27 +168,35 @@ const AssignItemPage = () => {
       setErrors(newErrors);
       return;
     }
-    
+
     setIsSubmitting(true);
     setErrors({});
-    
-    try {
-      // Real assignment creation
-      const assignmentData = {
-        item_id: parseInt(formData.item_id),
-        assigned_to_id: formData.selected_employee!.id,
-        expected_return_date: formData.expected_return_date || undefined,
-        assignment_notes: formData.notes || undefined,
-      };
 
-  console.log('Creating assignment:', assignmentData);
-  const result = await assignmentsApi.create(assignmentData);
-  console.log('Assignment created successfully:', result);
-      // Redirect to assignments page
+    try {
+      // Create one assignment per selected item
+      const results = await Promise.allSettled(
+        formData.selected_item_ids.map(itemId =>
+          assignmentsApi.create({
+            item_id: itemId,
+            assigned_to_id: formData.selected_employee!.id,
+            expected_return_date: formData.expected_return_date || undefined,
+            assignment_notes: formData.notes || undefined,
+          })
+        )
+      );
+
+      const failed = results.filter(r => r.status === 'rejected');
+      if (failed.length > 0 && failed.length < results.length) {
+        setErrors({ submit: `${results.length - failed.length} of ${results.length} items assigned. ${failed.length} failed.` });
+      } else if (failed.length === results.length) {
+        setErrors({ submit: 'Failed to create assignments. Please try again.' });
+        return;
+      }
+
       router.push('/assignments');
     } catch (error) {
-      console.error('Error creating assignment:', error);
-      setErrors({ submit: 'Failed to create assignment. Please try again.' });
+      console.error('Error creating assignments:', error);
+      setErrors({ submit: 'Failed to create assignments. Please try again.' });
     } finally {
       setIsSubmitting(false);
     }
@@ -196,8 +216,8 @@ const AssignItemPage = () => {
   return (
     <ProtectedRoute>
       <DashboardLayout 
-        title="Assign Item" 
-        subtitle="Assign an inventory item to a user"
+        title="Assign Items"
+        subtitle="Assign one or more inventory items to a user"
         headerActions={headerActions}
       >
         <div className="max-w-4xl mx-auto space-y-8">
@@ -219,56 +239,79 @@ const AssignItemPage = () => {
               <form onSubmit={handleSubmit} className="space-y-6">
                 {/* Item Selection */}
                 <div className="form-section-enhanced">
-                  <h3>Item Selection</h3>
+                  <h3>Item Selection ({selectedItems.length} selected)</h3>
                   <div className="space-y-4">
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">
-                        Select Item to Assign *
-                      </label>
-                      <select
-                        value={formData.item_id}
-                        onChange={(e) => setFormData(prev => ({ ...prev, item_id: e.target.value }))}
-                        className="select-enhanced w-full"
-                        required
-                      >
-                        <option value="">Choose an available item...</option>
-                        {items.map((item) => (
-                          <option key={item.id} value={item.id.toString()}>
-                            {item.name} - {item.serial_number} ({item.category})
-                          </option>
+                    {/* Selected Items */}
+                    {selectedItems.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {selectedItems.map(item => (
+                          <span
+                            key={item.id}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-800 text-sm font-medium rounded-lg border border-blue-200"
+                          >
+                            {item.name} — {item.serial_number}
+                            <button
+                              type="button"
+                              onClick={() => toggleItem(item.id)}
+                              className="text-blue-500 hover:text-blue-700 ml-1"
+                            >
+                              ×
+                            </button>
+                          </span>
                         ))}
-                      </select>
-                      {errors.item_id && (
-                        <div className="mt-1 flex items-center text-sm text-red-600">
-                          <AlertCircle className="h-4 w-4 mr-1" />
-                          {errors.item_id}
+                      </div>
+                    )}
+
+                    {/* Search */}
+                    <div className="relative">
+                      <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
+                      <input
+                        type="text"
+                        value={itemSearch}
+                        onChange={(e) => setItemSearch(e.target.value)}
+                        className="input-enhanced w-full pl-10"
+                        placeholder="Search available items by name, serial, brand..."
+                      />
+                    </div>
+
+                    {/* Available Items List */}
+                    <div className="max-h-64 overflow-y-auto border border-gray-200 rounded-xl divide-y divide-gray-100">
+                      {filteredAvailableItems.length === 0 ? (
+                        <div className="p-4 text-center text-sm text-gray-500">
+                          {items.length === 0 ? 'No available items' : 'No items match your search'}
                         </div>
+                      ) : (
+                        filteredAvailableItems.map(item => (
+                          <label
+                            key={item.id}
+                            className="flex items-center gap-3 px-4 py-3 hover:bg-gray-50 cursor-pointer transition-colors"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={formData.selected_item_ids.includes(item.id)}
+                              onChange={() => toggleItem(item.id)}
+                              className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                            />
+                            <div className="w-9 h-9 bg-gradient-to-br from-blue-50 to-indigo-100 rounded-lg flex items-center justify-center flex-shrink-0">
+                              <Package className="h-4 w-4 text-blue-600" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="text-sm font-medium text-gray-900">{item.name}</div>
+                              <div className="text-xs text-gray-500">
+                                {item.serial_number} • {item.category}
+                                {item.brand && ` • ${item.brand}`}
+                              </div>
+                            </div>
+                            <span className="text-sm font-semibold text-gray-700">{formatCurrency(item.price)}</span>
+                          </label>
+                        ))
                       )}
                     </div>
 
-                    {/* Selected Item Preview */}
-                    {selectedItem && (
-                      <div className="p-4 bg-blue-50 rounded-xl border border-blue-200">
-                        <div className="flex items-center space-x-4">
-                          <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-xl flex items-center justify-center">
-                            <Package className="h-6 w-6 text-white" />
-                          </div>
-                          <div className="flex-1">
-                            <div className="font-semibold text-gray-900">{selectedItem.name}</div>
-                            <div className="text-sm text-gray-600">
-                              {selectedItem.serial_number} • {selectedItem.category}
-                            </div>
-                            {selectedItem.brand && (
-                              <div className="text-sm text-gray-500">
-                                {selectedItem.brand} {selectedItem.model}
-                              </div>
-                            )}
-                          </div>
-                          <div className="text-right">
-                            <div className="font-bold text-lg text-gray-900">{formatCurrency(selectedItem.price)}</div>
-                            <div className="text-sm text-gray-600">Value</div>
-                          </div>
-                        </div>
+                    {errors.item_id && (
+                      <div className="mt-1 flex items-center text-sm text-red-600">
+                        <AlertCircle className="h-4 w-4 mr-1" />
+                        {errors.item_id}
                       </div>
                     )}
                   </div>
@@ -460,7 +503,7 @@ const AssignItemPage = () => {
                 )}
 
                 {/* Assignment Summary */}
-                {selectedItem && formData.selected_employee && (
+                {selectedItems.length > 0 && formData.selected_employee && (
                   <div className="p-6 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl border border-blue-200">
                     <div className="flex items-center mb-4">
                       <Info className="h-5 w-5 text-blue-600 mr-2" />
@@ -468,15 +511,19 @@ const AssignItemPage = () => {
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
                       <div>
-                        <div className="text-blue-700 font-medium">Item:</div>
-                        <div className="text-blue-900">{selectedItem.name} ({selectedItem.serial_number})</div>
+                        <div className="text-blue-700 font-medium">Items ({selectedItems.length}):</div>
+                        <ul className="text-blue-900 space-y-1 mt-1">
+                          {selectedItems.map(item => (
+                            <li key={item.id}>{item.name} ({item.serial_number})</li>
+                          ))}
+                        </ul>
                       </div>
                       <div>
                         <div className="text-blue-700 font-medium">Assignee:</div>
-                        <div className="text-blue-900 flex items-center space-x-2">
+                        <div className="text-blue-900 flex items-center space-x-2 mt-1">
                           {formData.selected_employee.avatar_url ? (
-                            <img 
-                              src={formData.selected_employee.avatar_url} 
+                            <img
+                              src={formData.selected_employee.avatar_url}
                               alt={formData.selected_employee.full_name}
                               className="w-6 h-6 rounded-full"
                             />
@@ -511,94 +558,16 @@ const AssignItemPage = () => {
                     </Button>
                   </Link>
                   <Button type="submit" loading={isSubmitting}>
-                    {isSubmitting ? 'Creating Assignment...' : 'Create Assignment'}
+                    {isSubmitting
+                      ? 'Creating Assignments...'
+                      : `Assign ${selectedItems.length || ''} Item${selectedItems.length !== 1 ? 's' : ''}`
+                    }
                   </Button>
                 </div>
               </form>
             </CardContent>
           </Card>
 
-          {/* Available Items */}
-          {!formData.item_id && (
-            <Card>
-              <CardHeader>
-                <div className="flex items-center">
-                  <div className="p-3 bg-gradient-to-br from-green-500 to-green-600 rounded-xl mr-4">
-                    <Package className="h-6 w-6 text-white" />
-                  </div>
-                  <div>
-                    <h3 className="heading-enhanced text-xl">Available Items</h3>
-                    <p className="text-enhanced">Items ready for assignment</p>
-                  </div>
-                </div>
-              </CardHeader>
-              
-              <CardContent className="p-0">
-                {loading ? (
-                  <div className="p-8 text-center">
-                    <div className="animate-spin h-8 w-8 border-4 border-blue-500 border-t-transparent rounded-full mx-auto mb-4"></div>
-                    <p className="text-gray-600">Loading available items...</p>
-                  </div>
-                ) : items.length === 0 ? (
-                  <div className="p-8 text-center">
-                    <Package className="h-12 w-12 text-gray-400 mx-auto mb-4" />
-                    <h3 className="text-lg font-medium text-gray-900 mb-2">No Available Items</h3>
-                    <p className="text-gray-600 mb-4">All items are currently assigned or unavailable.</p>
-                    <Link href="/inventory">
-                      <Button variant="primary">
-                        View All Items
-                      </Button>
-                    </Link>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {items.slice(0, 5).map((item) => (
-                      <div 
-                        key={item.id} 
-                        className="list-item-enhanced cursor-pointer"
-                        onClick={() => setFormData(prev => ({ ...prev, item_id: item.id.toString() }))}
-                      >
-                        <div className="list-item-content">
-                          <div className="icon-container bg-gradient-to-br from-blue-500 to-indigo-600 w-12 h-12 mr-4">
-                            <Package className="h-6 w-6 text-white" />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center space-x-3">
-                              <span className="font-semibold text-gray-900">{item.name}</span>
-                              <span className="text-gray-400">•</span>
-                              <span className="text-sm text-gray-600">{item.serial_number}</span>
-                              <span className="text-gray-400">•</span>
-                              <span className="text-sm text-gray-500">{item.category}</span>
-                              {item.brand && (
-                                <>
-                                  <span className="text-gray-400">•</span>
-                                  <span className="text-sm text-gray-400">{item.brand}</span>
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="list-item-meta">
-                          <span className="font-bold text-lg text-gray-900">{formatCurrency(item.price)}</span>
-                          <span className="badge-enhanced badge-available">
-                            {item.status}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                    
-                    {items.length > 5 && (
-                      <div className="p-4 text-center">
-                        <p className="text-sm text-gray-600">
-                          Showing 5 of {items.length} available items. Use the dropdown above to see all items.
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          )}
         </div>
       </DashboardLayout>
     </ProtectedRoute>

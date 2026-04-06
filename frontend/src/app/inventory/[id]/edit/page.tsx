@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import ProtectedRoute from '@/components/auth/ProtectedRoute';
+import PermissionGate from '@/components/auth/PermissionGate';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import ItemForm from '@/components/inventory/ItemForm';
 import { itemsApi } from '@/lib/api';
@@ -108,17 +109,19 @@ const EditItemPage = () => {
 
   return (
     <ProtectedRoute>
-      <DashboardLayout 
-        title="Edit Item" 
-        subtitle={`Editing ${item.name} (${item.serial_number})`}
-        headerActions={headerActions}
-      >
-        <ItemForm 
-          item={item}
-          onSuccess={handleSuccess}
-          onCancel={handleCancel}
-        />
-      </DashboardLayout>
+      <PermissionGate permission="can_edit_items" showAccessDenied={true}>
+        <DashboardLayout 
+          title="Edit Item" 
+          subtitle={`Editing ${item.name} (${item.serial_number})`}
+          headerActions={headerActions}
+        >
+          <ItemForm 
+            item={item}
+            onSuccess={handleSuccess}
+            onCancel={handleCancel}
+          />
+        </DashboardLayout>
+      </PermissionGate>
     </ProtectedRoute>
   );
 };

@@ -48,6 +48,9 @@ class Items(BaseModel):  # Inherit from BaseModel instead of models.Model
     location = models.CharField(max_length=255, blank=True, null=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='AVAILABLE')
     
+    # Project assignment
+    assigned_to_project = models.CharField(max_length=255, blank=True, null=True, help_text="Project this item is assigned to")
+
     # Additional field specific to Items
     added_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name='added_items')
     

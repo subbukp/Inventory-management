@@ -26,8 +26,11 @@ Security Benefits:
 - Investigate security incidents
 """
 
+import logging
 from django.db import models
 from django.contrib.auth.models import User
+
+logger = logging.getLogger('authentication.logs')
 
 
 class AuthenticationLog(models.Model):

@@ -6,10 +6,10 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Card, CardHeader, CardContent } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import { PermissionGate } from '@/components/auth/PermissionGate';
-import { 
-  BarChart3, 
-  Search, 
-  Filter, 
+import {
+  BarChart3,
+  Search,
+  Filter,
   Download,
   Eye,
   Package,
@@ -21,7 +21,10 @@ import {
   Trash2,
   Plus,
   UserCheck,
-  Lock
+  X,
+  Clock,
+  Globe,
+  Monitor
 } from 'lucide-react';
 import { logsApi } from '@/lib/api';
 
@@ -61,6 +64,7 @@ const LogsPage = () => {
   const [search, setSearch] = useState('');
   const [actionFilter, setActionFilter] = useState('');
   const [objectFilter, setObjectFilter] = useState('');
+  const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
 
   useEffect(() => {
     const fetchLogs = async () => {
@@ -381,30 +385,10 @@ const LogsPage = () => {
                         <span className="badge-enhanced badge-available">
                           SUCCESS
                         </span>
-                        <Button 
-                          variant="outline" 
+                        <Button
+                          variant="outline"
                           size="sm"
-                          onClick={() => {
-                            alert(`Audit Log Details:
-
-ID: ${log.id}
-User: ${log.user_username} (ID: ${log.user_id})
-Action: ${log.action}
-Object Type: ${log.object_type}
-Object ID: ${log.object_id}
-Object Name: ${log.object_name || 'N/A'}
-
-Description: ${log.description}
-
-Timestamp: ${new Date(log.created_at).toLocaleString()}
-IP Address: ${log.ip_address || 'N/A'}
-User Agent: ${log.user_agent || 'N/A'}
-Request URL: ${log.request_url || 'N/A'}
-
-${log.old_values ? `Old Values: ${JSON.stringify(log.old_values, null, 2)}` : ''}
-${log.new_values ? `New Values: ${JSON.stringify(log.new_values, null, 2)}` : ''}
-${log.additional_data && Object.keys(log.additional_data).length > 0 ? `Additional Data: ${JSON.stringify(log.additional_data, null, 2)}` : ''}`);
-                          }}
+                          onClick={() => setSelectedLog(log)}
                         >
                           <Eye className="h-3 w-3 mr-1" />
                           Details
@@ -418,6 +402,157 @@ ${log.additional_data && Object.keys(log.additional_data).length > 0 ? `Addition
           </Card>
         </div>
         </PermissionGate>
+
+        {/* Log Detail Modal */}
+        {selectedLog && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center">
+            <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setSelectedLog(null)} />
+            <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col mx-4">
+              {/* Header */}
+              <div className="flex items-center justify-between p-6 border-b border-gray-200">
+                <div className="flex items-center gap-3">
+                  <div className={`p-2.5 rounded-xl bg-gray-100 ${getActionColor(selectedLog.action)}`}>
+                    {getActionIcon(selectedLog.action)}
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-bold text-gray-900">Log Details</h2>
+                    <p className="text-sm text-gray-500">#{selectedLog.id}</p>
+                  </div>
+                </div>
+                <button onClick={() => setSelectedLog(null)} className="p-2 hover:bg-gray-100 rounded-xl transition-colors">
+                  <X className="h-5 w-5 text-gray-500" />
+                </button>
+              </div>
+
+              {/* Body */}
+              <div className="flex-1 overflow-y-auto p-6 space-y-6">
+                {/* Action Summary */}
+                <div className="flex items-center gap-3 p-4 bg-gray-50 rounded-xl">
+                  <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-full flex items-center justify-center flex-shrink-0">
+                    <span className="text-white text-sm font-bold">
+                      {selectedLog.user_username[0]?.toUpperCase()}
+                    </span>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm text-gray-900">
+                      <span className="font-semibold">{selectedLog.user_username}</span>
+                      {' performed '}
+                      <span className={`font-semibold ${getActionColor(selectedLog.action)}`}>{selectedLog.action}</span>
+                      {' on '}
+                      <span className="font-semibold">{selectedLog.object_type}</span>
+                      {selectedLog.object_name && (
+                        <>
+                          {' — '}
+                          <span className="font-semibold">{selectedLog.object_name}</span>
+                        </>
+                      )}
+                    </p>
+                    <p className="text-sm text-gray-600 mt-0.5">{selectedLog.description}</p>
+                  </div>
+                </div>
+
+                {/* Metadata Grid */}
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="flex items-start gap-3">
+                    <Clock className="h-4 w-4 text-gray-400 mt-0.5 flex-shrink-0" />
+                    <div>
+                      <div className="text-xs font-medium text-gray-500 uppercase tracking-wide">Timestamp</div>
+                      <div className="text-sm text-gray-900 mt-0.5">{new Date(selectedLog.created_at).toLocaleString()}</div>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-3">
+                    <Package className="h-4 w-4 text-gray-400 mt-0.5 flex-shrink-0" />
+                    <div>
+                      <div className="text-xs font-medium text-gray-500 uppercase tracking-wide">Object ID</div>
+                      <div className="text-sm text-gray-900 mt-0.5">{selectedLog.object_id}</div>
+                    </div>
+                  </div>
+                  {selectedLog.ip_address && (
+                    <div className="flex items-start gap-3">
+                      <Globe className="h-4 w-4 text-gray-400 mt-0.5 flex-shrink-0" />
+                      <div>
+                        <div className="text-xs font-medium text-gray-500 uppercase tracking-wide">IP Address</div>
+                        <div className="text-sm text-gray-900 mt-0.5">{selectedLog.ip_address}</div>
+                      </div>
+                    </div>
+                  )}
+                  {selectedLog.request_url && (
+                    <div className="flex items-start gap-3">
+                      <Monitor className="h-4 w-4 text-gray-400 mt-0.5 flex-shrink-0" />
+                      <div>
+                        <div className="text-xs font-medium text-gray-500 uppercase tracking-wide">Endpoint</div>
+                        <div className="text-sm text-gray-900 mt-0.5 font-mono text-xs break-all">{selectedLog.request_url}</div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Changes Diff (for UPDATE actions) */}
+                {selectedLog.old_values && selectedLog.new_values && Object.keys(selectedLog.old_values).length > 0 && (
+                  <div>
+                    <h3 className="text-sm font-semibold text-gray-900 mb-3">Changes</h3>
+                    <div className="border border-gray-200 rounded-xl overflow-hidden">
+                      <div className="grid grid-cols-3 bg-gray-50 px-4 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wide border-b border-gray-200">
+                        <span>Field</span>
+                        <span>Before</span>
+                        <span>After</span>
+                      </div>
+                      <div className="divide-y divide-gray-100">
+                        {Object.keys(selectedLog.new_values).map(key => {
+                          const oldVal = selectedLog.old_values?.[key];
+                          const newVal = selectedLog.new_values?.[key];
+                          const changed = JSON.stringify(oldVal) !== JSON.stringify(newVal);
+                          if (!changed) return null;
+                          return (
+                            <div key={key} className="grid grid-cols-3 px-4 py-2.5 text-sm">
+                              <span className="font-medium text-gray-700 capitalize">{key.replace(/_/g, ' ')}</span>
+                              <span className="text-red-600 bg-red-50 px-2 py-0.5 rounded text-xs font-mono break-all">
+                                {oldVal !== null && oldVal !== undefined ? String(oldVal) : '—'}
+                              </span>
+                              <span className="text-green-700 bg-green-50 px-2 py-0.5 rounded text-xs font-mono break-all">
+                                {newVal !== null && newVal !== undefined ? String(newVal) : '—'}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* New Values only (for CREATE / ASSIGN actions) */}
+                {selectedLog.new_values && !selectedLog.old_values && Object.keys(selectedLog.new_values).length > 0 && (
+                  <div>
+                    <h3 className="text-sm font-semibold text-gray-900 mb-3">Values</h3>
+                    <div className="border border-gray-200 rounded-xl overflow-hidden divide-y divide-gray-100">
+                      {Object.entries(selectedLog.new_values).map(([key, val]) => (
+                        <div key={key} className="flex items-center justify-between px-4 py-2.5 text-sm">
+                          <span className="font-medium text-gray-700 capitalize">{key.replace(/_/g, ' ')}</span>
+                          <span className="text-gray-900 font-mono text-xs bg-gray-50 px-2 py-0.5 rounded">
+                            {val !== null && val !== undefined ? String(val) : '—'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* User Agent */}
+                {selectedLog.user_agent && (
+                  <div>
+                    <h3 className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1.5">User Agent</h3>
+                    <p className="text-xs text-gray-500 font-mono bg-gray-50 p-3 rounded-lg break-all">{selectedLog.user_agent}</p>
+                  </div>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="p-4 border-t border-gray-200 flex justify-end">
+                <Button variant="outline" onClick={() => setSelectedLog(null)}>Close</Button>
+              </div>
+            </div>
+          </div>
+        )}
       </DashboardLayout>
     </ProtectedRoute>
   );

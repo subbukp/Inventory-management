@@ -1,0 +1,15 @@
+Django==5.2.5
+djangorestframework==3.16.1
+django-cors-headers==4.7.0
+django-extensions==4.1
+social-auth-app-django==5.5.1
+social-auth-core==4.7.0
+requests==2.32.5
+psycopg2-binary==2.9.10
+pydantic==2.11.7
+pydantic_core==2.33.2
+pydantic-settings==2.1.0
+python-decouple==3.8
+dj-database-url==2.1.0
+gunicorn==21.2.0
+whitenoise==6.6.0

@@ -24,6 +24,7 @@ from rest_framework.response import Response
 from rest_framework.authentication import SessionAuthentication
 from pydantic import ValidationError
 from django.contrib.auth.models import User
+from django.db import transaction
 
 from ..services.user import UserService
 from ..models import UserProfile
@@ -257,27 +258,27 @@ def create_user(request):
                 "detail": f"Email '{email}' already exists"
             }, status=status.HTTP_400_BAD_REQUEST)
         
-        # Create the user
-        new_user = User.objects.create_user(
-            username=username,
-            email=email,
-            password=password,
-            first_name=request.data.get('first_name', ''),
-            last_name=request.data.get('last_name', ''),
-        )
-        
-        # Create user profile with role
+        # Create the user and profile atomically
         role = request.data.get('role', 'VIEWER')
         if role not in ['ADMIN', 'USER', 'VIEWER']:
             role = 'VIEWER'
-        
-        profile = UserProfile.objects.create(
-            user=new_user,
-            role=role,
-            department=request.data.get('department', ''),
-            position=request.data.get('position', ''),
-            provider='local'
-        )
+
+        with transaction.atomic():
+            new_user = User.objects.create_user(
+                username=username,
+                email=email,
+                password=password,
+                first_name=request.data.get('first_name', ''),
+                last_name=request.data.get('last_name', ''),
+            )
+
+            profile = UserProfile.objects.create(
+                user=new_user,
+                role=role,
+                department=request.data.get('department', ''),
+                position=request.data.get('position', ''),
+                provider='local'
+            )
         
         # Return created user data
         user_data = {
@@ -293,6 +294,7 @@ def create_user(request):
             'is_active': new_user.is_active,
             'permissions': {
                 'can_add_items': profile.can_add_items,
+                'can_edit_items': profile.can_edit_items,
                 'can_assign_items': profile.can_assign_items,
                 'can_delete_items': profile.can_delete_items,
                 'can_view_reports': profile.can_view_reports,
@@ -441,5 +443,166 @@ def restore_user(request, user_id):
     except Exception as e:
         return Response({
             "error": "Failed to restore user",
+            "detail": str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['POST'])
+@authentication_classes([CsrfExemptSessionAuthentication])
+@permission_classes([IsAuthenticated])
+def change_password(request):
+    """
+    Change password for the current user.
+    
+    Body:
+    - current_password: Current password (required)
+    - new_password: New password (required)
+    - confirm_password: Confirm new password (required)
+    
+    Returns:
+    - Success message
+    
+    Permissions:
+    - User can only change their own password
+    """
+    try:
+        current_user = request.user
+        
+        current_password = request.data.get('current_password')
+        new_password = request.data.get('new_password')
+        confirm_password = request.data.get('confirm_password')
+        
+        # Validate required fields
+        if not current_password:
+            return Response({
+                "error": "Validation failed",
+                "detail": "Current password is required"
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if not new_password:
+            return Response({
+                "error": "Validation failed",
+                "detail": "New password is required"
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        if not confirm_password:
+            return Response({
+                "error": "Validation failed",
+                "detail": "Please confirm your new password"
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Check if new passwords match
+        if new_password != confirm_password:
+            return Response({
+                "error": "Validation failed",
+                "detail": "New passwords do not match"
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Check current password
+        if not current_user.check_password(current_password):
+            return Response({
+                "error": "Validation failed",
+                "detail": "Current password is incorrect"
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Check password strength (minimum requirements)
+        if len(new_password) < 8:
+            return Response({
+                "error": "Validation failed",
+                "detail": "New password must be at least 8 characters long"
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Check if new password is same as current
+        if current_password == new_password:
+            return Response({
+                "error": "Validation failed",
+                "detail": "New password must be different from current password"
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Change the password
+        current_user.set_password(new_password)
+        current_user.save()
+        
+        return Response({
+            "message": "Password changed successfully"
+        }, status=status.HTTP_200_OK)
+        
+    except Exception as e:
+        return Response({
+            "error": "Failed to change password",
+            "detail": str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['POST'])
+@authentication_classes([CsrfExemptSessionAuthentication])
+@permission_classes([IsAuthenticated])
+def admin_reset_password(request, user_id):
+    """
+    Admin reset password for a user.
+    
+    Parameters:
+    - user_id: ID of user to reset password for
+    
+    Body:
+    - new_password: New password (required)
+    
+    Returns:
+    - Success message
+    
+    Permissions:
+    - Only admins can reset other users' passwords
+    """
+    try:
+        current_user = request.user
+        
+        # Check if current user is admin
+        try:
+            if not current_user.auth_profile.is_admin:
+                return Response({
+                    "error": "Permission denied",
+                    "detail": "Only administrators can reset user passwords"
+                }, status=status.HTTP_403_FORBIDDEN)
+        except UserProfile.DoesNotExist:
+            return Response({
+                "error": "Permission denied",
+                "detail": "User profile not found"
+            }, status=status.HTTP_403_FORBIDDEN)
+        
+        # Get the target user
+        try:
+            target_user = User.objects.get(id=user_id)
+        except User.DoesNotExist:
+            return Response({
+                "error": "Not found",
+                "detail": f"User with ID {user_id} not found"
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        new_password = request.data.get('new_password')
+        
+        if not new_password:
+            return Response({
+                "error": "Validation failed",
+                "detail": "New password is required"
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Check password strength
+        if len(new_password) < 8:
+            return Response({
+                "error": "Validation failed",
+                "detail": "Password must be at least 8 characters long"
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Reset the password
+        target_user.set_password(new_password)
+        target_user.save()
+        
+        return Response({
+            "message": f"Password reset successfully for user '{target_user.username}'"
+        }, status=status.HTTP_200_OK)
+        
+    except Exception as e:
+        return Response({
+            "error": "Failed to reset password",
             "detail": str(e)
         }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

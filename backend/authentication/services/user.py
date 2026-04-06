@@ -119,6 +119,7 @@ class UserService:
                 # Permissions
                 'permissions': {
                     'can_add_items': profile.can_add_items,
+                    'can_edit_items': profile.can_edit_items,
                     'can_assign_items': profile.can_assign_items,
                     'can_delete_items': profile.can_delete_items,
                     'can_view_reports': profile.can_view_reports,
@@ -223,6 +224,7 @@ class UserService:
                     'permissions': {
                         'role': profile.role,
                         'can_add_items': profile.can_add_items,
+                        'can_edit_items': profile.can_edit_items,
                         'can_assign_items': profile.can_assign_items,
                         'can_delete_items': profile.can_delete_items,
                         'can_view_reports': profile.can_view_reports,

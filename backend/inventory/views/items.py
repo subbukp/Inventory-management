@@ -48,6 +48,7 @@ def get_all_items(request):
                 'supplier': item.supplier,
                 'model': item.model,
                 'location': item.location,
+                'assigned_to_project': item.assigned_to_project,
                 'status': item.status,
                 'warranty': item.warranty,
                 'warranty_status': item.warranty_status,
@@ -113,6 +114,7 @@ def get_item_by_id(request, item_id):
             'supplier': item.supplier,
             'model': item.model,
             'location': item.location,
+            'assigned_to_project': item.assigned_to_project,
             'status': item.status,
             'warranty': item.warranty,
             'warranty_status': item.warranty_status,
@@ -278,6 +280,7 @@ def create_item(request):
                 'supplier': result.supplier,
                 'model': result.model,
                 'location': result.location,
+                'assigned_to_project': result.assigned_to_project,
                 'status': result.status,
                 'warranty': result.warranty,
                 'warranty_status': result.warranty_status,
@@ -354,6 +357,7 @@ def update_item(request, item_id):
             'supplier': old_item.supplier,
             'model': old_item.model,
             'location': old_item.location,
+            'assigned_to_project': old_item.assigned_to_project,
             'warranty': old_item.warranty,
         }
         
@@ -375,9 +379,10 @@ def update_item(request, item_id):
             'supplier': result.supplier,
             'model': result.model,
             'location': result.location,
+            'assigned_to_project': result.assigned_to_project,
             'warranty': result.warranty,
         }
-        
+
         # ✅ Create audit log for UPDATE action
         AuditLog.log_action(
             user=user,
@@ -403,6 +408,7 @@ def update_item(request, item_id):
             'supplier': result.supplier,
             'model': result.model,
             'location': result.location,
+            'assigned_to_project': result.assigned_to_project,
             'status': result.status,
             'warranty': result.warranty,
             'warranty_status': result.warranty_status,

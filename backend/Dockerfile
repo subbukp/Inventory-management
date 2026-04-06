@@ -20,8 +20,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Python dependencies
-COPY reqirements.txt .
-RUN pip install --no-cache-dir -r reqirements.txt
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy project
 COPY . .
@@ -33,43 +33,50 @@ RUN mkdir -p logs
 RUN echo '#!/bin/bash\n\
 set -e\n\
 \n\
-# Wait for PostgreSQL to be ready\n\
-echo "Waiting for PostgreSQL..."\n\
-while ! nc -z $DB_HOST $DB_PORT; do\n\
-  sleep 1\n\
-done\n\
-echo "PostgreSQL is ready!"\n\
-\n\
 # Run migrations\n\
 echo "Running database migrations..."\n\
 python manage.py migrate --noinput\n\
 \n\
-# Create superuser if it doesn'\''t exist\n\
-echo "Creating superuser if needed..."\n\
-python manage.py shell -c "\n\
+# Create superuser from environment variables if needed\n\
+if [ -n "$DJANGO_SUPERUSER_USERNAME" ] && [ -n "$DJANGO_SUPERUSER_PASSWORD" ]; then\n\
+  echo "Creating superuser if needed..."\n\
+  python manage.py shell -c "\n\
 from django.contrib.auth.models import User;\n\
-if not User.objects.filter(username='\''admin'\'').exists():\n\
-    User.objects.create_superuser('\''admin'\'', '\''admin@example.com'\'', '\''admin123'\'')\n\
-    print('\''Superuser created: admin/admin123'\'')\n\
+if not User.objects.filter(username='\''${DJANGO_SUPERUSER_USERNAME}'\'').exists():\n\
+    User.objects.create_superuser(\n\
+        '\''${DJANGO_SUPERUSER_USERNAME}'\'',\n\
+        '\''${DJANGO_SUPERUSER_EMAIL:-admin@example.com}'\'',\n\
+        '\''${DJANGO_SUPERUSER_PASSWORD}'\''\n\
+    )\n\
+    print('\''Superuser created'\'')\n\
 else:\n\
     print('\''Superuser already exists'\'')\n\
 "\n\
+fi\n\
 \n\
 # Collect static files\n\
 echo "Collecting static files..."\n\
 python manage.py collectstatic --noinput\n\
 \n\
-# Start server\n\
-echo "Starting Django server..."\n\
-exec python manage.py runserver 0.0.0.0:8000\n\
+# Start server with Gunicorn\n\
+echo "Starting Gunicorn server..."\n\
+exec gunicorn backend.wsgi:application \\\n\
+    --bind 0.0.0.0:8000 \\\n\
+    --workers ${GUNICORN_WORKERS:-4} \\\n\
+    --threads ${GUNICORN_THREADS:-2} \\\n\
+    --worker-class gthread \\\n\
+    --worker-tmp-dir /dev/shm \\\n\
+    --access-logfile - \\\n\
+    --error-logfile - \\\n\
+    --log-level info\n\
 ' > /app/entrypoint.sh && chmod +x /app/entrypoint.sh
 
 # Expose port
 EXPOSE 8000
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:8000/api/v1/items/ || exit 1
+# Health check - use admin login page (doesn't require auth)
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+    CMD curl -f http://localhost:8000/admin/login/ || exit 1
 
 # Run entrypoint
 ENTRYPOINT ["/app/entrypoint.sh"]

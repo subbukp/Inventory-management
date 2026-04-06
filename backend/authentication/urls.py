@@ -53,6 +53,10 @@ urlpatterns = [
     path('api/users/<int:user_id>/update/', user_views.update_user_profile, name='update_user_profile'),
     path('api/users/<int:user_id>/delete/', user_views.delete_user, name='delete_user'),
     path('api/users/<int:user_id>/restore/', user_views.restore_user, name='restore_user'),
+    path('api/users/<int:user_id>/reset-password/', user_views.admin_reset_password, name='admin_reset_password'),
+    
+    # ✅ Password Management
+    path('api/change-password/', user_views.change_password, name='change_password'),
 
     # Note: Social Auth URLs are included in main urls.py at /auth/ level
 ]
