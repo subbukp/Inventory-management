@@ -11,6 +11,7 @@ from datetime import date
 
 from ..models.assignments import ItemAssignment
 from ..models.items import Items
+from ..models.employees import Employee
 from ..schemas.assignments import (
     AssignmentCreateSchema, 
     AssignmentReturnSchema,
@@ -25,12 +26,28 @@ class AssignmentService:
 
     @staticmethod
     def assign_item(assignment_data: AssignmentCreateSchema, assigned_by: User) -> AssignmentResponseSchema:
-        """Assign an item to a user"""
+        """Assign an item to an employee"""
         
         with transaction.atomic():
-            # Get item and user
+            # Get item
             item = Items.objects.get(id=assignment_data.item_id)
-            assigned_to = User.objects.get(id=assignment_data.assigned_to_id)
+            
+            # Get employee and create/get corresponding Django user
+            employee = Employee.objects.get(id=assignment_data.assigned_to_id)
+            
+            # Create or get Django user for this employee
+            assigned_to, created = User.objects.get_or_create(
+                username=employee.username,
+                defaults={
+                    'email': employee.email,
+                    'first_name': employee.first_name,
+                    'last_name': employee.last_name,
+                    'is_active': employee.is_active,
+                }
+            )
+            
+            if created:
+                print(f"✅ Created Django user for employee: {employee.full_name}")
             
             # Create assignment using model method
             assignment = ItemAssignment.assign_item(

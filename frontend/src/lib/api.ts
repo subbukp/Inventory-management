@@ -26,13 +26,10 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401 || error.response?.status === 403) {
-      // Don't redirect on auth check failures, let components handle it
+      // Redirect to login page on authentication errors
       if (!error.config.url?.includes('/auth/')) {
-        const authProvider = process.env.NEXT_PUBLIC_AUTH_PROVIDER || 'keycloak';
-        const loginUrl = authProvider === 'azuread'
-          ? `${API_BASE_URL}/auth/login/azuread-tenant-oauth2/`
-          : `${API_BASE_URL}/auth/login/keycloak/`;
-        window.location.href = loginUrl;
+        console.log('🔒 Authentication required, redirecting to login...');
+        window.location.href = '/login';
       }
     }
     return Promise.reject(error);
@@ -123,6 +120,15 @@ const authApi = axios.create({
   withCredentials: true,
 });
 
+// Add CSRF token to auth API requests
+authApi.interceptors.request.use((config) => {
+  const csrfToken = Cookies.get('csrftoken');
+  if (csrfToken) {
+    config.headers['X-CSRFToken'] = csrfToken;
+  }
+  return config;
+});
+
 export const authApiClient = {
   getStatus: async () => {
     const response = await authApi.get('/api/status/');
@@ -136,6 +142,102 @@ export const authApiClient = {
 
   logout: async () => {
     const response = await authApi.post('/api/logout/');
+    return response.data;
+  },
+};
+
+// Users API (User Management - Admin only)
+export interface UserProfile {
+  id: number;
+  username: string;
+  email: string;
+  first_name?: string;
+  last_name?: string;
+  full_name: string;
+  role: 'ADMIN' | 'USER' | 'VIEWER';
+  department?: string;
+  position?: string;
+  is_active: boolean;
+  last_login?: string;
+  permissions: {
+    can_add_items: boolean;
+    can_assign_items: boolean;
+    can_delete_items: boolean;
+    can_view_reports: boolean;
+    can_manage_users: boolean;
+    is_admin: boolean;
+  };
+}
+
+export interface CreateUserData {
+  username: string;
+  email: string;
+  password: string;
+  first_name?: string;
+  last_name?: string;
+  role?: 'ADMIN' | 'USER' | 'VIEWER';
+  department?: string;
+  position?: string;
+}
+
+export interface UpdateUserData {
+  first_name?: string;
+  last_name?: string;
+  role?: 'ADMIN' | 'USER' | 'VIEWER';
+  department?: string;
+  position?: string;
+}
+
+export const usersApi = {
+  getAll: async (filters?: { search?: string; role?: string; include_inactive?: boolean }) => {
+    const params = new URLSearchParams();
+    if (filters) {
+      Object.entries(filters).forEach(([key, value]) => {
+        if (value !== undefined && value !== null && value !== '') {
+          params.append(key, value.toString());
+        }
+      });
+    }
+    const response = await authApi.get(`/api/users/?${params.toString()}`);
+    return response.data;
+  },
+
+  getById: async (id: number): Promise<UserProfile> => {
+    const response = await authApi.get(`/api/users/${id}/`);
+    return response.data;
+  },
+
+  create: async (data: CreateUserData): Promise<UserProfile> => {
+    const response = await authApi.post('/api/users/create/', data);
+    return response.data;
+  },
+
+  update: async (id: number, data: UpdateUserData): Promise<UserProfile> => {
+    const response = await authApi.patch(`/api/users/${id}/update/`, data);
+    return response.data;
+  },
+
+  delete: async (id: number): Promise<{ message: string; user_id: number }> => {
+    const response = await authApi.delete(`/api/users/${id}/delete/`);
+    return response.data;
+  },
+
+  restore: async (id: number): Promise<{ message: string; user_id: number }> => {
+    const response = await authApi.post(`/api/users/${id}/restore/`);
+    return response.data;
+  },
+
+  changePassword: async (data: { 
+    current_password: string; 
+    new_password: string; 
+    confirm_password: string 
+  }): Promise<{ message: string }> => {
+    const response = await authApi.post('/api/change-password/', data);
+    return response.data;
+  },
+
+  adminResetPassword: async (id: number, new_password: string): Promise<{ message: string }> => {
+    const response = await authApi.post(`/api/users/${id}/reset-password/`, { new_password });
     return response.data;
   },
 };

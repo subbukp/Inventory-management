@@ -81,7 +81,7 @@ Thumbs.db
 # ===== LOGS AND TEMPORARY FILES =====
 
 # Application logs
-logs/
+
 *.log
 
 # Temporary files

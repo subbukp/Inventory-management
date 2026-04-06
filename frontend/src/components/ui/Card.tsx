@@ -50,3 +50,33 @@ export const CardContent: React.FC<CardContentProps> = ({ className, children, .
     </div>
   );
 };
+
+interface CardTitleProps extends React.HTMLAttributes<HTMLHeadingElement> {
+  children: React.ReactNode;
+}
+
+export const CardTitle: React.FC<CardTitleProps> = ({ className, children, ...props }) => {
+  return (
+    <h3
+      className={cn('text-lg font-semibold leading-none tracking-tight', className)}
+      {...props}
+    >
+      {children}
+    </h3>
+  );
+};
+
+interface CardDescriptionProps extends React.HTMLAttributes<HTMLParagraphElement> {
+  children: React.ReactNode;
+}
+
+export const CardDescription: React.FC<CardDescriptionProps> = ({ className, children, ...props }) => {
+  return (
+    <p
+      className={cn('text-sm text-slate-600 dark:text-slate-400', className)}
+      {...props}
+    >
+      {children}
+    </p>
+  );
+};

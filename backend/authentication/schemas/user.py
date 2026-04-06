@@ -41,6 +41,7 @@ class UserPermissionsSchema(BaseModel):
     
     # ✅ Specific permissions
     can_add_items: bool = Field(..., description="Can create new inventory items")
+    can_edit_items: bool = Field(..., description="Can edit existing inventory items")
     can_assign_items: bool = Field(..., description="Can assign items to users")
     can_delete_items: bool = Field(..., description="Can delete inventory items")
     can_view_reports: bool = Field(..., description="Can access reports and analytics")

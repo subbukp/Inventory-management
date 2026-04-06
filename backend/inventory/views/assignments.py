@@ -4,8 +4,9 @@ Handles item assignments, returns, and tracking.
 """
 
 from rest_framework import status
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
+from rest_framework.decorators import api_view, permission_classes, authentication_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.response import Response
 from pydantic import ValidationError
 from django.contrib.auth.models import User
@@ -13,23 +14,19 @@ from django.contrib.auth.models import User
 from ..services.assignments import AssignmentService
 from ..schemas.assignments import AssignmentCreateSchema, AssignmentReturnSchema
 from ..models.logs import AuditLog
+from ..models.employees import Employee
+from ..models.items import Items
 
 
-def get_test_user():
-    """Get or create a test user for operations until auth is implemented"""
-    user, created = User.objects.get_or_create(
-        username='test_user',
-        defaults={
-            'email': 'test@example.com',
-            'first_name': 'Test',
-            'last_name': 'User'
-        }
-    )
-    return user
+class CsrfExemptSessionAuthentication(SessionAuthentication):
+    """Session authentication without CSRF enforcement for API endpoints"""
+    def enforce_csrf(self, request):
+        return  # Skip CSRF check
 
 
 @api_view(['POST'])
-@permission_classes([AllowAny])
+@permission_classes([IsAuthenticated])
+@authentication_classes([CsrfExemptSessionAuthentication])
 def assign_item(request):
     """
     Assign an item to a user.
@@ -39,7 +36,7 @@ def assign_item(request):
         assignment_data = AssignmentCreateSchema(**request.data)
         
         # Get user who's making the assignment
-        assigned_by = get_test_user()
+        assigned_by = request.user
         
         # Create assignment
         result = AssignmentService.assign_item(assignment_data, assigned_by)
@@ -69,8 +66,22 @@ def assign_item(request):
             "detail": e.errors()
         }, status=status.HTTP_400_BAD_REQUEST)
         
+    except Employee.DoesNotExist:
+        return Response({
+            "error": "Employee not found",
+            "detail": f"Employee with ID {assignment_data.assigned_to_id} does not exist"
+        }, status=status.HTTP_404_NOT_FOUND)
+        
+    except Items.DoesNotExist:
+        return Response({
+            "error": "Item not found", 
+            "detail": f"Item with ID {assignment_data.item_id} does not exist"
+        }, status=status.HTTP_404_NOT_FOUND)
+        
     except Exception as e:
+        import traceback
         print(f"❌ Error in assign_item: {e}")
+        print(f"❌ Traceback: {traceback.format_exc()}")
         return Response({
             "error": "Failed to assign item",
             "detail": str(e)
@@ -78,7 +89,8 @@ def assign_item(request):
 
 
 @api_view(['POST'])
-@permission_classes([AllowAny])
+@permission_classes([IsAuthenticated])
+@authentication_classes([CsrfExemptSessionAuthentication])
 def return_item(request, assignment_id):
     """
     Return an assigned item.
@@ -88,7 +100,7 @@ def return_item(request, assignment_id):
         return_data = AssignmentReturnSchema(**request.data)
         
         # Get user who's processing the return
-        returned_by = get_test_user()
+        returned_by = request.user
         
         # Process return
         result = AssignmentService.return_item(assignment_id, return_data, returned_by)
@@ -130,7 +142,8 @@ def return_item(request, assignment_id):
 
 
 @api_view(['GET'])
-@permission_classes([AllowAny])
+@permission_classes([IsAuthenticated])
+@authentication_classes([CsrfExemptSessionAuthentication])
 def get_active_assignments(request):
     """
     Get all active assignments.
@@ -139,9 +152,8 @@ def get_active_assignments(request):
         result = AssignmentService.get_active_assignments()
         
         # ✅ Create audit log for view
-        user = get_test_user()
         '''AuditLog.log_action(
-            user=user,
+            user=request.user,
             action='VIEW',
             object_type='Assignment',
             object_id='all',
@@ -160,7 +172,8 @@ def get_active_assignments(request):
 
 
 @api_view(['GET'])
-@permission_classes([AllowAny])
+@permission_classes([IsAuthenticated])
+@authentication_classes([CsrfExemptSessionAuthentication])
 def get_user_assignments(request, user_id):
     """
     Get assignments for a specific user.
@@ -179,7 +192,8 @@ def get_user_assignments(request, user_id):
 
 
 @api_view(['GET'])
-@permission_classes([AllowAny])
+@permission_classes([IsAuthenticated])
+@authentication_classes([CsrfExemptSessionAuthentication])
 def get_item_assignment_history(request, item_id):
     """
     Get assignment history for a specific item.

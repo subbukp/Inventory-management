@@ -11,7 +11,7 @@ class AssignmentCreateSchema(BaseModel):
     """Schema for creating new assignments"""
     
     item_id: int = Field(..., description="ID of item to assign")
-    assigned_to_id: int = Field(..., description="ID of user to assign to")
+    assigned_to_id: int = Field(..., description="ID of employee to assign to (Employee model)")
     expected_return_date: Optional[date] = Field(None, description="Expected return date")
     assignment_notes: Optional[str] = Field(None, description="Assignment notes")
     condition_when_assigned: str = Field(default="Good", description="Item condition when assigned")

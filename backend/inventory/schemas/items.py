@@ -52,10 +52,43 @@ class ItemBaseSchema(BaseModel):
     supplier: Optional[str] = Field(None, max_length=255, description="Supplier name")
     model: Optional[str] = Field(None, max_length=255, description="Model name")
     location: Optional[str] = Field(None, max_length=255, description="Physical location")
+    assigned_to_project: Optional[str] = Field(None, max_length=255, description="Project this item is assigned to")
     status: ItemStatus = Field(default=ItemStatus.AVAILABLE, description="Current status")
     warranty: Optional[int] = Field(None, ge=0, description="Warranty period in months")
     warranty_status: WarrantyStatus = Field(default=WarrantyStatus.UNKNOWN, description="Warranty status")
     purchase_date: date = Field(..., description="Purchase date")
+
+    # ✅ Validate purchase_date cannot be in the future
+    @field_validator('purchase_date', mode='before')
+    @classmethod
+    def validate_purchase_date(cls, v):
+        if v is None:
+            return v
+        # Convert string to date if needed
+        if isinstance(v, str):
+            try:
+                v = date.fromisoformat(v)
+            except ValueError:
+                raise ValueError(f'Invalid date format. Please use YYYY-MM-DD format.')
+        if v > date.today():
+            raise ValueError(f'Purchase date cannot be in the future. Today is {date.today().strftime("%Y-%m-%d")}.')
+        return v
+
+    # ✅ Validate name is not empty or just whitespace
+    @field_validator('name', mode='before')
+    @classmethod
+    def validate_name(cls, v):
+        if v is None or (isinstance(v, str) and v.strip() == ''):
+            raise ValueError('Item name is required and cannot be empty.')
+        return v.strip() if isinstance(v, str) else v
+
+    # ✅ Validate serial_number is not empty or just whitespace
+    @field_validator('serial_number', mode='before')
+    @classmethod
+    def validate_serial_number(cls, v):
+        if v is None or (isinstance(v, str) and v.strip() == ''):
+            raise ValueError('Serial number is required and cannot be empty.')
+        return v.strip() if isinstance(v, str) else v
 
     # ✅ Add validators to handle empty strings
     @field_validator('warranty', mode='before')
@@ -63,14 +96,46 @@ class ItemBaseSchema(BaseModel):
     def validate_warranty(cls, v):
         if v == "" or v is None:
             return None
+        if isinstance(v, int) and v < 0:
+            raise ValueError('Warranty period must be a positive number (in months).')
         return v
 
-    @field_validator('description', 'brand', 'supplier', 'model', 'location', mode='before')
+    @field_validator('description', 'brand', 'supplier', 'model', 'location', 'assigned_to_project', mode='before')
     @classmethod
     def validate_optional_strings(cls, v):
         if v == "":
             return None
         return v
+
+    @field_validator('price', mode='before')
+    @classmethod
+    def validate_price(cls, v):
+        if v is None:
+            raise ValueError('Price is required.')
+        try:
+            price = Decimal(str(v))
+            if price < 0:
+                raise ValueError('Price cannot be negative.')
+            return price
+        except:
+            raise ValueError('Invalid price format. Please enter a valid number.')
+
+    @field_validator('quantity', mode='before')
+    @classmethod
+    def validate_quantity(cls, v):
+        if v is None:
+            raise ValueError('Quantity is required.')
+        try:
+            qty = int(v)
+            if qty < 1:
+                raise ValueError('Quantity must be at least 1.')
+            if qty > 1000:
+                raise ValueError('Quantity cannot exceed 1000 items at once.')
+            return qty
+        except ValueError as e:
+            if 'Quantity' in str(e):
+                raise
+            raise ValueError('Invalid quantity. Please enter a whole number.')
 
     model_config = ConfigDict(
         # This allows the schema to work with Django models
@@ -104,10 +169,35 @@ class ItemUpdateSchema(BaseModel):
     supplier: Optional[str] = Field(None, max_length=255)
     model: Optional[str] = Field(None, max_length=255)
     location: Optional[str] = Field(None, max_length=255)
+    assigned_to_project: Optional[str] = Field(None, max_length=255)
     status: Optional[ItemStatus] = None
     warranty: Optional[int] = Field(None, ge=0)
     warranty_status: Optional[WarrantyStatus] = None
     purchase_date: Optional[date] = None
+
+    # ✅ Validate purchase_date cannot be in the future
+    @field_validator('purchase_date', mode='before')
+    @classmethod
+    def validate_purchase_date(cls, v):
+        if v is None:
+            return v
+        # Convert string to date if needed
+        if isinstance(v, str):
+            try:
+                v = date.fromisoformat(v)
+            except ValueError:
+                raise ValueError(f'Invalid date format. Please use YYYY-MM-DD format.')
+        if v > date.today():
+            raise ValueError(f'Purchase date cannot be in the future. Today is {date.today().strftime("%Y-%m-%d")}.')
+        return v
+
+    # ✅ Validate name is not just whitespace
+    @field_validator('name', mode='before')
+    @classmethod
+    def validate_name(cls, v):
+        if v is not None and isinstance(v, str) and v.strip() == '':
+            raise ValueError('Item name cannot be empty.')
+        return v.strip() if isinstance(v, str) else v
 
     # ✅ Add validators for update schema too
     @field_validator('warranty', mode='before')
@@ -115,14 +205,46 @@ class ItemUpdateSchema(BaseModel):
     def validate_warranty(cls, v):
         if v == "" or v is None:
             return None
+        if isinstance(v, int) and v < 0:
+            raise ValueError('Warranty period must be a positive number (in months).')
         return v
 
-    @field_validator('description', 'brand', 'supplier', 'model', 'location', mode='before')
+    @field_validator('description', 'brand', 'supplier', 'model', 'location', 'assigned_to_project', mode='before')
     @classmethod
     def validate_optional_strings(cls, v):
         if v == "":
             return None
         return v
+
+    @field_validator('price', mode='before')
+    @classmethod
+    def validate_price(cls, v):
+        if v is None:
+            return v
+        try:
+            price = Decimal(str(v))
+            if price < 0:
+                raise ValueError('Price cannot be negative.')
+            return price
+        except:
+            raise ValueError('Invalid price format. Please enter a valid number.')
+
+    @field_validator('quantity', mode='before')
+    @classmethod
+    def validate_quantity(cls, v):
+        if v is None:
+            return v
+        try:
+            qty = int(v)
+            if qty < 1:
+                raise ValueError('Quantity must be at least 1.')
+            if qty > 1000:
+                raise ValueError('Quantity cannot exceed 1000 items at once.')
+            return qty
+        except ValueError as e:
+            if 'Quantity' in str(e):
+                raise
+            raise ValueError('Invalid quantity. Please enter a whole number.')
 
     model_config = ConfigDict(
         from_attributes=True,

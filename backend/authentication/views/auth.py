@@ -146,9 +146,11 @@ def logout_user(request):
             status=status.HTTP_200_OK
         )
         
-        # ✅ Explicitly clear cookies
-        response.delete_cookie('sessionid', path='/', domain='localhost')
-        response.delete_cookie('csrftoken', path='/', domain='localhost')
+        # ✅ Explicitly clear cookies - environment configurable
+        from django.conf import settings
+        domain = settings.config('COOKIE_DOMAIN', default='localhost') if hasattr(settings, 'config') else 'localhost'
+        response.delete_cookie('sessionid', path='/', domain=domain)
+        response.delete_cookie('csrftoken', path='/', domain=domain)
         response.delete_cookie('sessionid', path='/')
         response.delete_cookie('csrftoken', path='/')
         
@@ -178,16 +180,21 @@ def logout_redirect(request):
         if request.user.is_authenticated:
             logout(request)
         
-        # Create redirect response
-        response = HttpResponseRedirect('http://localhost:3000/')
+        # Create redirect response - use configured frontend URL
+        from django.conf import settings
+        frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:3001')
+        response = HttpResponseRedirect(frontend_url)
         
-        # Clear cookies
-        response.delete_cookie('sessionid', path='/', domain='localhost')
-        response.delete_cookie('csrftoken', path='/', domain='localhost')
+        # Clear cookies - environment configurable
+        domain = settings.config('COOKIE_DOMAIN', default='localhost') if hasattr(settings, 'config') else 'localhost'
+        response.delete_cookie('sessionid', path='/', domain=domain)
+        response.delete_cookie('csrftoken', path='/', domain=domain)
         response.delete_cookie('sessionid', path='/')
         response.delete_cookie('csrftoken', path='/')
         
         return response
         
     except Exception as e:
-        return HttpResponseRedirect('http://localhost:3000/')
+        from django.conf import settings
+        frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:3001')
+        return HttpResponseRedirect(frontend_url)

@@ -7,8 +7,9 @@ assignment dropdowns and user selection.
 """
 
 from rest_framework import status
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
+from rest_framework.decorators import api_view, permission_classes, authentication_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.response import Response
 from django.db.models import Q
 
@@ -16,8 +17,15 @@ from ..models.employees import Employee
 from ..services.slack import SlackService, SlackAPIError
 
 
+class CsrfExemptSessionAuthentication(SessionAuthentication):
+    """Session authentication without CSRF enforcement for API endpoints"""
+    def enforce_csrf(self, request):
+        return  # Skip CSRF check
+
+
 @api_view(['GET'])
-@permission_classes([AllowAny])  # TODO: Add proper authentication
+@permission_classes([IsAuthenticated])
+@authentication_classes([CsrfExemptSessionAuthentication])
 def list_employees(request):
     """
     List employees for assignment dropdowns.
@@ -41,9 +49,14 @@ def list_employees(request):
         # Build queryset
         queryset = Employee.objects.all()
         
+        # Debug logging
+        total_count = queryset.count()
+        print(f"🔍 Total employees in DB: {total_count}")
+        
         # Filter by active status
         if active_only:
             queryset = queryset.filter(is_active=True, is_bot=False)
+            print(f"🔍 After active filter: {queryset.count()}")
         
         # Search filter
         if search:
@@ -55,31 +68,50 @@ def list_employees(request):
                 Q(first_name__icontains=search) |
                 Q(last_name__icontains=search)
             )
+            print(f"🔍 After search filter '{search}': {queryset.count()}")
         
         # Department filter
         if department:
             queryset = queryset.filter(department__icontains=department)
+            print(f"🔍 After department filter '{department}': {queryset.count()}")
         
-        # Order and limit
-        queryset = queryset.order_by('real_name', 'username')[:limit]
+        # Order and limit - convert to list to evaluate
+        queryset_list = list(queryset.order_by('real_name', 'username')[:limit])
+        print(f"🔍 Final queryset (limit {limit}): {len(queryset_list)}")
         
         # Build response
         employees_data = []
-        for employee in queryset:
-            employees_data.append({
-                'id': employee.id,
-                'slack_user_id': employee.slack_user_id,
-                'username': employee.username,
-                'display_name': employee.display_name,
-                'real_name': employee.real_name,
-                'full_name': employee.full_name,
-                'email': employee.email,
-                'title': employee.title,
-                'department': employee.department,
-                'avatar_url': employee.avatar_url,
-                'is_active': employee.is_active,
-                'slack_mention': employee.slack_mention,
-            })
+        for employee in queryset_list:
+            try:
+                # Get full_name safely
+                try:
+                    full_name = employee.full_name
+                except Exception as fn_error:
+                    print(f"⚠️ Error getting full_name for {employee.id}: {fn_error}")
+                    full_name = employee.real_name or employee.display_name or employee.username
+                
+                employees_data.append({
+                    'id': employee.id,
+                    'slack_user_id': employee.slack_user_id,
+                    'username': employee.username,
+                    'display_name': employee.display_name,
+                    'real_name': employee.real_name,
+                        'full_name': full_name,
+                    'email': employee.email,
+                        'title': employee.title or '',
+                        'department': employee.department or '',
+                        'avatar_url': employee.avatar_url or '',
+                    'is_active': employee.is_active,
+                        'slack_mention': f"<@{employee.slack_user_id}>",
+                    })
+                print(f"✅ Serialized employee: {full_name}")
+            except Exception as e:
+                print(f"❌ Error serializing employee {employee.id}: {e}")
+                import traceback
+                traceback.print_exc()
+                continue
+        
+        print(f"🔍 Total employees in response: {len(employees_data)}")
         
         return Response({
             'count': len(employees_data),
@@ -100,7 +132,8 @@ def list_employees(request):
 
 
 @api_view(['GET'])
-@permission_classes([AllowAny])  # TODO: Add proper authentication
+@permission_classes([IsAuthenticated])
+@authentication_classes([CsrfExemptSessionAuthentication])
 def get_employee(request, employee_id):
     """
     Get detailed employee information.
@@ -165,7 +198,8 @@ def get_employee(request, employee_id):
 
 
 @api_view(['POST'])
-@permission_classes([AllowAny])  # TODO: Add proper authentication
+@permission_classes([IsAuthenticated])
+@authentication_classes([CsrfExemptSessionAuthentication])
 def sync_employees(request):
     """
     Trigger sync of employees from Slack.
@@ -220,7 +254,8 @@ def sync_employees(request):
 
 
 @api_view(['GET'])
-@permission_classes([AllowAny])  # TODO: Add proper authentication
+@permission_classes([IsAuthenticated])
+@authentication_classes([CsrfExemptSessionAuthentication])
 def get_departments(request):
     """
     Get list of departments from employee data.

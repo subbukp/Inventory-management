@@ -123,6 +123,11 @@ class UserProfile(models.Model):
         return self.role in ['ADMIN']
     
     @property
+    def can_edit_items(self):
+        """Can user edit existing inventory items?"""
+        return self.role in ['ADMIN']  # All roles can edit
+    
+    @property
     def can_assign_items(self):
         """Can user assign items to other users?"""
         return self.role in ['ADMIN', 'USER']

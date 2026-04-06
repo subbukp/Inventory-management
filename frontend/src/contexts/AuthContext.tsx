@@ -66,22 +66,20 @@ const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   };
 
   const login = () => {
-    const authProvider = process.env.NEXT_PUBLIC_AUTH_PROVIDER || 'keycloak';
-    const loginUrl = authProvider === 'azuread'
-      ? 'http://localhost:8000/auth/login/azuread-tenant-oauth2/'
-      : 'http://localhost:8000/auth/login/keycloak/';
-    window.location.href = loginUrl;
+    // Redirect to login page
+    window.location.href = '/login';
   };
 
   const logout = async () => {
     try {
       await authApiClient.logout();
       setUser(null);
-      window.location.href = 'http://localhost:8000/auth/logout/';
+      // Redirect to login page after logout
+      window.location.href = '/login';
     } catch (error) {
       console.error('Logout failed:', error);
       setUser(null);
-      window.location.href = '/';
+      window.location.href = '/login';
     }
   };
 

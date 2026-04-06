@@ -5,7 +5,69 @@ import { CreateItemData, Item } from '@/types';
 import Button from '@/components/ui/Button';
 import { Card, CardHeader, CardContent } from '@/components/ui/Card';
 import { itemsApi } from '@/lib/api';
-import { Package, AlertCircle, Info } from 'lucide-react';
+import { Package, AlertCircle, Info, ChevronDown } from 'lucide-react';
+
+// Combobox: dropdown of existing options + free text input
+const ComboBox: React.FC<{
+  value: string;
+  onChange: (val: string) => void;
+  options: string[];
+  placeholder: string;
+}> = ({ value, onChange, options, placeholder }) => {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const ref = React.useRef<HTMLDivElement>(null);
+
+  // Close on outside click
+  React.useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
+
+  const filtered = options.filter(o =>
+    o.toLowerCase().includes((query || value).toLowerCase())
+  );
+
+  return (
+    <div ref={ref} className="relative">
+      <div className="relative">
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => { onChange(e.target.value); setQuery(e.target.value); setOpen(true); }}
+          onFocus={() => setOpen(true)}
+          className="input-enhanced w-full pr-9"
+          placeholder={placeholder}
+        />
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600"
+        >
+          <ChevronDown className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`} />
+        </button>
+      </div>
+      {open && filtered.length > 0 && (
+        <ul className="absolute z-20 mt-1 w-full max-h-48 overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-lg py-1">
+          {filtered.map(opt => (
+            <li
+              key={opt}
+              onClick={() => { onChange(opt); setQuery(''); setOpen(false); }}
+              className={`px-4 py-2 text-sm cursor-pointer hover:bg-indigo-50 hover:text-indigo-700 ${
+                opt === value ? 'bg-indigo-50 text-indigo-700 font-medium' : 'text-gray-700'
+              }`}
+            >
+              {opt}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+};
 
 interface ItemFormProps {
   item?: Item;
@@ -25,6 +87,7 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
     supplier: '',
     model: '',
     location: '',
+    assigned_to_project: '',
     status: 'AVAILABLE',
     warranty: undefined,
     warranty_status: 'UNKNOWN',
@@ -35,6 +98,53 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [failedItems, setFailedItems] = useState<Array<{ index: number; serial_number: string; error: string }>>([]);
+  const [existingBrands, setExistingBrands] = useState<string[]>([]);
+  const [existingModels, setExistingModels] = useState<string[]>([]);
+
+  // Fetch existing brands and models for dropdown suggestions
+  useEffect(() => {
+    const fetchSuggestions = async () => {
+      try {
+        const response = await itemsApi.getAll();
+        const allItems = response.items || [];
+        const brands = [...new Set(
+          allItems.map(i => i.brand).filter((b): b is string => !!b && b.trim() !== '')
+        )].sort();
+        const models = [...new Set(
+          allItems.map(i => i.model).filter((m): m is string => !!m && m.trim() !== '')
+        )].sort();
+        setExistingBrands(brands);
+        setExistingModels(models);
+      } catch {
+        // Silently fail — suggestions are optional
+      }
+    };
+    fetchSuggestions();
+  }, []);
+
+  // Initialize form with existing item data when editing
+  useEffect(() => {
+    if (item) {
+      setFormData({
+        name: item.name,
+        description: item.description || '',
+        price: item.price.toString(),
+        quantity: item.quantity.toString(),
+        serial_number: item.serial_number,
+        category: item.category,
+        brand: item.brand || '',
+        supplier: item.supplier || '',
+        model: item.model || '',
+        location: item.location || '',
+        assigned_to_project: item.assigned_to_project || '',
+        status: item.status,
+        warranty: item.warranty,
+        warranty_status: item.warranty_status,
+        purchase_date: item.purchase_date,
+      });
+      setSerialNumbers([item.serial_number]);
+    }
+  }, [item]);
 
   // Update serial numbers when quantity changes
   useEffect(() => {
@@ -42,10 +152,12 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
     const validQuantity = Math.max(1, Math.min(100, quantity));
     
     if (validQuantity > 1) {
-      const newSerials = Array(validQuantity).fill('').map((_, index) => {
-        return serialNumbers[index] || `${formData.serial_number || 'SN'}-${(index + 1).toString().padStart(2, '0')}`;
+      setSerialNumbers(prev => {
+        const newSerials = Array(validQuantity).fill('').map((_, index) => {
+          return prev[index] || `${formData.serial_number || 'SN'}-${(index + 1).toString().padStart(2, '0')}`;
+        });
+        return newSerials;
       });
-      setSerialNumbers(newSerials);
     } else {
       setSerialNumbers([formData.serial_number || '']);
     }
@@ -57,7 +169,8 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
     newSerials[index] = value;
     setSerialNumbers(newSerials);
     
-    if (parseInt(formData.quantity as string) === 1) {
+    // Always sync the first serial number to formData.serial_number
+    if (index === 0) {
       setFormData(prev => ({ ...prev, serial_number: value }));
     }
   };
@@ -99,50 +212,118 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
         serial_numbers: quantity > 1 ? serialNumbers.slice(0, quantity).map(s => s.trim()) : undefined,
       };
 
-      const result = await itemsApi.create(submitData);
+      console.log('Submitting data:', submitData);
+      console.log('Current formData.serial_number:', formData.serial_number);
+      console.log('Current serialNumbers:', serialNumbers);
 
-      // Check if there are failed items in the response
-      if (result && typeof result === 'object' && 'failed_items' in result) {
-        const batchResult = result as {
-          success: boolean;
-          items: Item[];
-          failed_items?: Array<{ index: number; serial_number: string; error: string }>;
-          items_created: number;
-          items_failed: number;
-        };
+      const result = item 
+        ? await itemsApi.update(item.id, submitData)
+        : await itemsApi.create(submitData);
+      
+      console.log('Update result:', result);
 
-        if (batchResult.failed_items && batchResult.failed_items.length > 0) {
-          setFailedItems(batchResult.failed_items);
-          // Show a warning message but still consider it a partial success
-          if (batchResult.items_created > 0) {
-            setErrors({
-              submit: `Created ${batchResult.items_created} items successfully, but ${batchResult.items_failed} failed. See details below.`
-            });
-          } else {
-            setErrors({
-              submit: `Failed to create all ${batchResult.items_failed} items. See details below.`
-            });
-          }
-        }
-      }
-
-      if (onSuccess) {
-        // Handle different response formats
-        if (Array.isArray(result)) {
-          onSuccess(result[0]);
-        } else if (result && typeof result === 'object' && 'items' in result) {
-          // Handle batch creation response
-          const batchResult = result as { success: boolean; items: Item[] };
-          if (batchResult.items && batchResult.items.length > 0) {
-            onSuccess(batchResult.items[0]);
-          }
-        } else {
+      if (item) {
+        // Editing mode - result is a single Item
+        if (onSuccess && result) {
           onSuccess(result as Item);
         }
+      } else {
+        // Creating mode - handle batch results
+        if (result && typeof result === 'object' && 'failed_items' in result) {
+          const batchResult = result as unknown as {
+            success: boolean;
+            items: Item[];
+            failed_items?: Array<{ index: number; serial_number: string; error: string }>;
+            items_created: number;
+            items_failed: number;
+          };
+
+          if (batchResult.failed_items && batchResult.failed_items.length > 0) {
+            setFailedItems(batchResult.failed_items);
+            // Show a warning message but still consider it a partial success
+            if (batchResult.items_created > 0) {
+              setErrors({
+                submit: `Created ${batchResult.items_created} items successfully, but ${batchResult.items_failed} failed. See details below.`
+              });
+            } else {
+              setErrors({
+                submit: `Failed to create all ${batchResult.items_failed} items. See details below.`
+              });
+            }
+          }
+        }
+
+        if (onSuccess) {
+          // Handle different response formats for creation
+          if (Array.isArray(result)) {
+            onSuccess(result[0]);
+          } else if (result && typeof result === 'object' && 'items' in result) {
+            // Handle batch creation response
+            const batchResult = result as unknown as { success: boolean; items: Item[] };
+            if (batchResult.items && batchResult.items.length > 0) {
+              onSuccess(batchResult.items[0]);
+            }
+          } else if (result) {
+            onSuccess(result as Item);
+          }
+        }
       }
-    } catch (error) {
+    } catch (error: unknown) {
       console.error('Error creating item:', error);
-      setErrors({ submit: 'Failed to create item. Please try again.' });
+      
+      // Extract error message from backend response
+      let errorMessage = 'Failed to create item. Please try again.';
+      
+      if (error && typeof error === 'object' && 'response' in error) {
+        const axiosError = error as { 
+          response?: { 
+            data?: { 
+              error?: string; 
+              detail?: string | Array<{ loc?: (string | number)[]; msg?: string; message?: string; type?: string }>;
+              message?: string;
+            };
+            status?: number;
+          } 
+        };
+        const responseData = axiosError.response?.data;
+        const statusCode = axiosError.response?.status;
+        
+        console.log('🔴 Backend error response:', JSON.stringify(responseData, null, 2));
+        console.log('🔴 Status code:', statusCode);
+        
+        // Handle different error formats from backend
+        if (statusCode === 403) {
+          errorMessage = 'Permission denied. You may not have access to create items.';
+        } else if (statusCode === 401) {
+          errorMessage = 'Session expired. Please login again.';
+        } else if (responseData?.detail) {
+          // Backend returns detail as string (our new format)
+          if (typeof responseData.detail === 'string') {
+            errorMessage = responseData.detail;
+          } else if (Array.isArray(responseData.detail)) {
+            // Pydantic v2 validation errors (fallback)
+            const messages = responseData.detail.map(err => {
+              const fieldName = err.loc ? err.loc.filter(l => typeof l === 'string').join(' → ') : 'Field';
+              let message = err.msg || err.message || 'Invalid value';
+              // Remove "Value error, " prefix
+              if (message.startsWith('Value error, ')) {
+                message = message.substring(13);
+              }
+              return `${fieldName}: ${message}`;
+            });
+            errorMessage = messages.join('; ');
+          }
+        } else if (responseData?.error) {
+          errorMessage = responseData.error;
+        } else if (responseData?.message) {
+          errorMessage = responseData.message;
+        }
+      } else if (error instanceof Error) {
+        errorMessage = error.message;
+      }
+      
+      console.log('🔴 Final error message:', errorMessage);
+      setErrors({ submit: errorMessage });
     } finally {
       setIsSubmitting(false);
     }
@@ -187,7 +368,12 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
           <input
             type="text"
             value={formData.serial_number}
-            onChange={(e) => setFormData(prev => ({ ...prev, serial_number: e.target.value }))}
+            onChange={(e) => {
+              const value = e.target.value;
+              console.log('Serial number changed to:', value);
+              setFormData(prev => ({ ...prev, serial_number: value }));
+              setSerialNumbers([value]); // Keep serialNumbers array in sync
+            }}
             className="input-enhanced w-full"
             placeholder="Enter serial number"
             required
@@ -253,8 +439,15 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
             <Package className="h-6 w-6 text-white" />
           </div>
           <div>
-            <h2 className="text-gradient text-3xl font-bold">Item Details</h2>
-            <p className="text-enhanced text-lg mt-2">Fill in the information below to create your inventory items</p>
+            <h2 className="text-gradient text-3xl font-bold">
+              {item ? 'Edit Item' : 'Item Details'}
+            </h2>
+            <p className="text-enhanced text-lg mt-2">
+              {item 
+                ? 'Update the information below to modify this inventory item'
+                : 'Fill in the information below to create your inventory items'
+              }
+            </p>
           </div>
         </div>
       </CardHeader>
@@ -285,7 +478,7 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
                 </label>
                 <select
                   value={formData.category}
-                  onChange={(e) => setFormData(prev => ({ ...prev, category: e.target.value as any }))}
+                  onChange={(e) => setFormData(prev => ({ ...prev, category: e.target.value as Item['category'] }))}
                   className="select-enhanced w-full"
                   required
                 >
@@ -321,7 +514,7 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Price *
+                  Price 
                 </label>
                 <input
                   type="text"
@@ -330,7 +523,6 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
                   onBlur={handlePriceBlur}
                   className="input-enhanced w-full"
                   placeholder="Enter price"
-                  required
                 />
               </div>
             </div>
@@ -350,12 +542,11 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Brand
                 </label>
-                <input
-                  type="text"
-                  value={formData.brand}
-                  onChange={(e) => setFormData(prev => ({ ...prev, brand: e.target.value }))}
-                  className="input-enhanced w-full"
-                  placeholder="Enter brand"
+                <ComboBox
+                  value={formData.brand || ''}
+                  onChange={(val) => setFormData(prev => ({ ...prev, brand: val }))}
+                  options={existingBrands}
+                  placeholder="Select or enter brand"
                 />
               </div>
 
@@ -363,30 +554,27 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Model
                 </label>
-                <input
-                  type="text"
-                  value={formData.model}
-                  onChange={(e) => setFormData(prev => ({ ...prev, model: e.target.value }))}
-                  className="input-enhanced w-full"
-                  placeholder="Enter model"
+                <ComboBox
+                  value={formData.model || ''}
+                  onChange={(val) => setFormData(prev => ({ ...prev, model: val }))}
+                  options={existingModels}
+                  placeholder="Select or enter model"
                 />
               </div>
 
+              
+
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Status
+                  Assigned to Project
                 </label>
-                <select
-                  value={formData.status}
-                  onChange={(e) => setFormData(prev => ({ ...prev, status: e.target.value as any }))}
-                  className="select-enhanced w-full"
-                >
-                  <option value="AVAILABLE">Available</option>
-                  <option value="IN_USE">In Use</option>
-                  <option value="MAINTENANCE">Maintenance</option>
-                  <option value="RETIRED">Retired</option>
-                  <option value="DAMAGED">Damaged</option>
-                </select>
+                <input
+                  type="text"
+                  value={formData.assigned_to_project || ''}
+                  onChange={(e) => setFormData(prev => ({ ...prev, assigned_to_project: e.target.value }))}
+                  className="input-enhanced w-full"
+                  placeholder="Enter project name (optional)"
+                />
               </div>
 
               <div>
@@ -455,7 +643,10 @@ const ItemForm: React.FC<ItemFormProps> = ({ item, onSuccess, onCancel }) => {
               </Button>
             )}
             <Button type="submit" loading={isSubmitting}>
-              {isSubmitting ? 'Creating...' : 'Create Item'}
+              {isSubmitting 
+                ? (item ? 'Updating...' : 'Creating...') 
+                : (item ? 'Update Item' : 'Create Item')
+              }
             </Button>
           </div>
         </form>

@@ -206,6 +206,9 @@ class SlackService:
                             stats['errors'] += 1
                             continue
                         
+                        # Truncate data to fit field lengths
+                        user_data = self._truncate_slack_data(user_data)
+                        
                         # Get or create employee
                         employee, created = Employee.objects.get_or_create(
                             slack_user_id=slack_user_id,
@@ -226,7 +229,7 @@ class SlackService:
                             stats['skipped'] += 1
                             continue
                         
-                        # Update employee data from Slack
+                        # Update employee data from Slack (already truncated)
                         employee.update_from_slack(user_data, updated_by=self.system_user)
                         
                     except Exception as e:
@@ -239,6 +242,50 @@ class SlackService:
         except Exception as e:
             logger.error(f"Slack sync failed: {e}")
             raise SlackAPIError(f"Sync failed: {e}")
+    
+    def _truncate_slack_data(self, slack_data: dict) -> dict:
+        """
+        Truncate Slack data to fit model field lengths.
+        Prevents 'value too long' database errors.
+        
+        Args:
+            slack_data: Raw Slack API user data
+            
+        Returns:
+            Slack data with truncated values
+        """
+        profile = slack_data.get('profile', {})
+        
+        # Define max lengths (from Employee model)
+        max_lengths = {
+            'display_name': 200,
+            'real_name': 200,
+            'first_name': 100,
+            'last_name': 100,
+            'title': 200,
+            'email': 254,
+            'phone': 50,
+            'avatar_url': 500,
+            'status_text': 200,
+            'status_emoji': 50,
+            'timezone': 100,
+            'locale': 10,
+        }
+        
+        # Truncate profile fields
+        for field, max_len in max_lengths.items():
+            if field in profile and profile[field]:
+                value = str(profile[field])
+                if len(value) > max_len:
+                    profile[field] = value[:max_len]
+                    logger.warning(f"⚠️ Truncated {field} from {len(value)} to {max_len} chars")
+        
+        # Truncate top-level fields
+        if 'name' in slack_data and slack_data['name']:
+            slack_data['name'] = str(slack_data['name'])[:100]
+        
+        slack_data['profile'] = profile
+        return slack_data
     
     def sync_employee(self, slack_user_id: str) -> Employee:
         """
@@ -257,6 +304,9 @@ class SlackService:
             
             if not user_data:
                 raise SlackAPIError(f"User {slack_user_id} not found in Slack")
+            
+            # Truncate data to fit field lengths
+            user_data = self._truncate_slack_data(user_data)
             
             # Get or create employee
             employee, created = Employee.objects.get_or_create(

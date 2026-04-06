@@ -8,7 +8,7 @@ import { Card, CardHeader, CardContent } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import { itemsApi } from '@/lib/api';
 import { Item } from '@/types';
-import { Package, Edit, ArrowLeft, Calendar, DollarSign, Hash, Tag } from 'lucide-react';
+import { Package, Edit, ArrowLeft, Calendar, DollarSign, Hash, Tag, User, Clock } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
 import Link from 'next/link';
 
@@ -22,6 +22,10 @@ const ItemDetailPage = () => {
     const fetchItem = async () => {
       try {
         setLoading(true);
+        if (!params?.id) {
+          setError('Invalid item ID');
+          return;
+        }
         const itemId = parseInt(params.id as string);
         const response = await itemsApi.getById(itemId);
         setItem(response);
@@ -34,10 +38,10 @@ const ItemDetailPage = () => {
       }
     };
 
-    if (params.id) {
+    if (params?.id) {
       fetchItem();
     }
-  }, [params.id]);
+  }, [params?.id]);
 
   const headerActions = (
     <div className="flex space-x-3">
@@ -193,6 +197,43 @@ const ItemDetailPage = () => {
                       <p className="text-gray-700">{item.description}</p>
                     </div>
                   )}
+
+                  {/* User Tracking Info */}
+                  <div className="mt-6 pt-6 border-t border-gray-200">
+                    <h4 className="font-semibold text-gray-900 mb-4 flex items-center">
+                      <Clock className="h-4 w-4 mr-2 text-gray-500" />
+                      Audit Trail
+                    </h4>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="flex items-start space-x-3 p-3 bg-green-50 rounded-lg">
+                        <User className="h-5 w-5 text-green-600 mt-0.5" />
+                        <div>
+                          <div className="text-sm font-medium text-green-800">Added By</div>
+                          <div className="text-sm text-green-700">
+                            {item.added_by_name || item.added_by_username || `User #${item.added_by_id}`}
+                          </div>
+                          <div className="text-xs text-green-600 mt-1">
+                            {new Date(item.created_at).toLocaleString()}
+                          </div>
+                        </div>
+                      </div>
+
+                      {item.updated_by_username && item.updated_at !== item.created_at && (
+                        <div className="flex items-start space-x-3 p-3 bg-blue-50 rounded-lg">
+                          <Edit className="h-5 w-5 text-blue-600 mt-0.5" />
+                          <div>
+                            <div className="text-sm font-medium text-blue-800">Last Modified By</div>
+                            <div className="text-sm text-blue-700">
+                              {item.updated_by_name || item.updated_by_username}
+                            </div>
+                            <div className="text-xs text-blue-600 mt-1">
+                              {new Date(item.updated_at).toLocaleString()}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </CardContent>
               </Card>
             </div>
